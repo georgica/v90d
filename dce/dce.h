@@ -185,23 +185,29 @@ typedef struct {
 } dce_status_t;
 
 /* How the modem's start-up went, for the call's negotiation log: what
- * libv90modem tells (v90m_get_diag, v90m_state.used_v8) and when it
- * changed, up to data mode. The names are the library's own, static. */
+ * libv90modem tells (v90m_get_diag, v90m_get_negotiation,
+ * v90m_state.used_v8) and when it changed, up to data mode. A line is taken
+ * at each of the modem's V90M_EV_NEGOTIATION. The names are the library's
+ * own, static. */
 #define DCE_NEG_EVENTS 16
-/* how often the start-up is looked at, in samples (10 ms), and once more
- * when the modem ends the call or the log is asked for (dce_get_neg): a
- * state shorter than that may not show */
-#define DCE_NEG_SAMPLES 80
 typedef struct {
     uint32_t    at_ms;         /* call_ms when this was first seen */
     const char *phase;         /* the furthest phase reached: v90m_phase_name */
     const char *selected;      /* the modulation chosen: v90m_conn_name */
     int         used_v8;
+    const char *trying;        /* the modulation the start-up is on: v90m_conn_name */
+    int         basis;         /* why: v90m_basis */
 } dce_neg_event_t;
 typedef struct {
     int         used_v8;
     int         data_reached;
     const char *phase, *selected;
+    const char *trying;
+    int         basis;
+    int         quick_connect; /* V.92 Quick Connect taken, no fallback to V.8: v90m_qc */
+    /* the caller's V.8 menu (CM) and ours (JM): v90m_negotiation */
+    int         far_menu;
+    unsigned    cm_modes, cm_pcm, jm_modes, jm_pcm;    /* V90M_V8_*, V90M_V8_PCM_* */
     const char *error;         /* v90m_err_name; "none" while the call goes on */
     unsigned    n_events, dropped;    /* kept in events[]; changes that found no room */
     dce_neg_event_t events[DCE_NEG_EVENTS];
@@ -245,7 +251,7 @@ typedef struct dce {
     int         modulation;
     int         bitrate, rx_bitrate;   /* transmit, receive */
     dce_neg_t   neg;           /* the events only: the rest is read when asked */
-    int         neg_wait;      /* samples since the last look, modulo DCE_NEG_SAMPLES */
+    int         neg_changed;   /* V90M_EV_NEGOTIATION since the last line */
     uint32_t    peer_ip;
     uint32_t    ip_ms;         /* call_ms when PPP's IP was first seen up; 0 = not yet */
     unsigned    stops;         /* stops finished in this call */

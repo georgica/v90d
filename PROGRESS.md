@@ -3708,3 +3708,33 @@ two boxes, no SIP, no exchange.
   did not before #62. Defined now; `make -C fw/obi test` passes (obinv 29,
   scripts 109). The Grandstream images are as 0.16.0's, which passed the bench
   HT802 (V.92 54666/40000, V.34 33600/33600, no frames resent).
+
+## The negotiation log: V.8 menus and fallbacks (2026-11-28): host-tested
+
+Needs `v90m_get_negotiation` and `V90M_OPT_NEG_EVENTS`, first released in
+libv90modem 0.8.0, which `fw/setup.sh` pins since 0.15.0. The results below
+were from builds on unreleased library commits (32a842c, then 5406d5d)
+before that release.
+
+- The log shows the caller's V.8 menu (CM) and our joint menu (JM), with the
+  PCM ends as "PCM (Analog)" and "PCM (Digital)". After a V.92 Quick Connect,
+  which has no menus, it says so; the JSON gains `quick_connect`.
+- "Last on" and the timeline show the modulation the start-up is on and why,
+  the fallbacks for a caller without V.8 among them.
+- dce records on `V90M_EV_NEGOTIATION` instead of looking every 10 ms.
+- A line or summary with a modulation chosen by V.8 reads "V.8 yes": the
+  library names the choice before `used_v8` is set.
+
+This lifts the first two of the limits of 0.7.4 listed above.
+
+Run on the same x86-64 VM, on these sources and that library: `make check`,
+ALL HOST CHECKS PASS, and `make check-ns`, ns_call 523 checks, ns_nat 95,
+ns_upnp 14, all with 0 failures (no pppd on the VM). 209 suite results in the
+`make check` log, 0 failures. No ARM test has run.
+
+On a box, with firmware built from this change before the Quick Connect,
+PCM and "V.8 yes" wording: two answered calls to V.90 data mode, the first
+with a V.92 Quick Connect (read from its timeline and missing menus), the
+second with it turned off at the caller, whose CM and our JM showed. Both
+ended in PPP negotiation (the owner's finding). The final wording has not
+been run on a box.

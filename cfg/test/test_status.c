@@ -865,7 +865,10 @@ static void full_log(st_call_t *c)
     c->neg.valid = 1; c->neg.offered = 0xffffffffu; c->neg.used_v8 = 1;
     c->neg.stage = "phase4"; c->neg.modulation = "Bell 212A"; c->neg.error = "ANS_ERR_K56_RETRAIN";
     c->neg.n_events = 0xffffffffu; c->neg.dropped = 4294967295u;
+    c->neg.trying = "Bell 212A"; c->neg.basis = ST_BASIS_TRYING; c->neg.far_menu = 1;
+    c->neg.cm_modes = c->neg.cm_pcm = c->neg.jm_modes = c->neg.jm_pcm = 0xffffffffu;
     for (i = 0; i < STATUS_NEG_EVENTS; i++) {
+        c->neg.events[i].trying = "Bell 212A"; c->neg.events[i].basis = ST_BASIS_TRYING;
         c->neg.events[i].at_ms = 4294967295u;
         c->neg.events[i].stage = "phase4"; c->neg.events[i].modulation = "Bell 212A";
     }
@@ -890,6 +893,9 @@ static void test_call_log(void)
     c.neg.n_events = 2;
     c.neg.events[0].stage = "tone"; c.neg.events[0].modulation = "none";
     c.neg.events[1].at_ms = 6150; c.neg.events[1].stage = "train"; c.neg.events[1].modulation = "none";
+    c.neg.events[0].trying = "none";
+    c.neg.events[1].trying = "V.21"; c.neg.events[1].basis = ST_BASIS_TRYING;
+    c.neg.trying = "V.21"; c.neg.basis = ST_BASIS_TRYING;
     status_add_call(&p1, &c);
     CHECK_EQ_I(status_call(&p1, 0)->number, 2);
 
@@ -909,13 +915,54 @@ static void test_call_log(void)
     CHECK(n > 0 && (size_t)n == strlen(html));
     CHECK(has(html, "Port 1, call 2, 2023-11-14 22:13:20 UTC\nDialed: 5551234\nResult: answered\n"
                     "Ended: negotiation failed after 0:00:34\n"));
-    CHECK(has(html, "\nOffered: V.22bis, V.22, V.21\nCaller used V.8: no\nFurthest stage: train\n"
-                    "Modulation chosen: none\nData mode reached: no\nModem error: V21_ERR_NO_CARRIER\n"));
-    CHECK(has(html, "\n  0.0  stage tone, modulation none, V.8 no\n  6.1  stage train, modulation none, V.8 no\n"));
+    CHECK(has(html, "\nOffered: V.22bis, V.22, V.21\nCaller used V.8: no\n"
+                    "Caller's V.8 menu (CM): not received\nFurthest stage: train\nModulation chosen: none\n"
+                    "Last on: V.21 (our fallback, nothing heard from the caller)\n"
+                    "Data mode reached: no\nModem error: V21_ERR_NO_CARRIER\n"));
+    CHECK(!has(html, "(JM)"));
+    CHECK(has(html, "\n  0.0  stage tone, modulation none, V.8 no\n"
+                    "  6.1  stage train, modulation none, V.8 no, on V.21 (fallback)\n"));
     n = status_render_call_log(one, 1, 2, 1, json, sizeof json);
     CHECK(n > 0 && json_ok(json));
-    CHECK(has(json, "\"offered\":[\"v22bis\",\"v22\",\"v21\"],\"used_v8\":false,\"stage\":\"train\""));
-    CHECK(has(json, "{\"at_ms\":6150,\"stage\":\"train\",\"modulation\":\"none\",\"used_v8\":false}]}"));
+    CHECK(has(json, "\"offered\":[\"v22bis\",\"v22\",\"v21\"],\"used_v8\":false,\"quick_connect\":false,\"v8_menu\":null,\"stage\":\"train\""));
+    CHECK(has(json, "\"modulation\":\"none\",\"trying\":\"V.21\",\"basis\":\"trying\",\"data_reached\":false"));
+    CHECK(has(json, "{\"at_ms\":6150,\"stage\":\"train\",\"modulation\":\"none\",\"used_v8\":false,"
+                    "\"trying\":\"V.21\",\"basis\":\"trying\"}]}"));
+
+    /* a caller that offered its modes: its menu and ours */
+    {
+        static status_t p3;
+        const status_t *three[2] = { &p3, NULL };
+        st_call_t m = c;
+        status_init(&p3);
+        m.neg.used_v8 = 1; m.neg.far_menu = 1; m.neg.trying = "V.90"; m.neg.basis = ST_BASIS_V8;
+        m.neg.cm_modes = ST_V8_V34 | ST_V8_V32 | ST_V8_V22 | ST_V8_V23 | ST_V8_V21; m.neg.cm_pcm = ST_V8_PCM_ANALOG;
+        m.neg.jm_modes = ST_V8_V34; m.neg.jm_pcm = ST_V8_PCM_DIGITAL;
+        status_add_call(&p3, &m);
+        CHECK(status_render_call_log(three, 1, 1, 0, html, sizeof html) > 0);
+        CHECK(has(html, "\nCaller used V.8: yes\n"
+                        "Caller's V.8 menu (CM): V.34, V.32bis, V.22bis, V.23, V.21; PCM (Analog)\n"
+                        "Our joint menu (JM): V.34; PCM (Digital)\n"));
+        CHECK(has(html, "\nLast on: V.90 (chosen by V.8)\n"));
+        CHECK(status_render_call_log(three, 1, 1, 1, json, sizeof json) > 0 && json_ok(json));
+        CHECK(has(json, "\"v8_menu\":{\"cm\":{\"modes\":[\"v34\",\"v32\",\"v22\",\"v23\",\"v21\"],\"pcm\":[\"analog\"]},"
+                        "\"jm\":{\"modes\":[\"v34\"],\"pcm\":[\"digital\"]}},"));
+        /* Quick Connect: V.8 used, and no menus to show */
+        {
+            st_call_t q = m;
+            q.neg.far_menu = 0; q.neg.quick_connect = 1;
+            status_add_call(&p3, &q);
+            CHECK(status_render_call_log(three, 1, 2, 0, html, sizeof html) > 0);
+            CHECK(has(html, "\nCaller's V.8 menu (CM): none (V.92 Quick Connect)\nFurthest stage: "));
+            CHECK(status_render_call_log(three, 1, 2, 1, json, sizeof json) > 0 && json_ok(json));
+            CHECK(has(json, "\"quick_connect\":true,\"v8_menu\":null,"));
+        }
+        /* nothing in common, and a modem on nothing */
+        m.neg.jm_modes = 0; m.neg.jm_pcm = 0; m.neg.cm_pcm = 0; m.neg.trying = "none"; m.neg.basis = ST_BASIS_NONE;
+        status_add_call(&p3, &m);
+        CHECK(status_render_call_log(three, 1, 3, 0, html, sizeof html) > 0);
+        CHECK(has(html, "V.23, V.21\nOur joint menu (JM): none\n") && has(html, "\nLast on: nothing\n"));
+    }
 
     /* no log, no such call, no such port */
     CHECK_EQ_I(status_render_call_log(both, 1, 1, 0, html, sizeof html), STATUS_NO_CALL);

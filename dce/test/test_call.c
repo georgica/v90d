@@ -534,17 +534,24 @@ static int p_neg_data(void)
     dce_get_neg(&D, n); dce_get_neg(&D, &again);
     neg_asks++;
     CHECK_EQ_I(again.n_events, n->n_events);                /* asking changes nothing */
-    if (!n->n_events) { neg_behind++; return n->data_reached; }
+    if (!n->n_events) {                     /* none only before the modem has run */
+        if (status()->call_ms) neg_behind++;
+        return n->data_reached;
+    }
     e = &n->events[n->n_events - 1];
-    if (strcmp(e->phase, n->phase) || strcmp(e->selected, n->selected) || e->used_v8 != n->used_v8) neg_behind++;
+    if (strcmp(e->phase, n->phase) || strcmp(e->selected, n->selected) || e->used_v8 != n->used_v8
+        || !e->trying || strcmp(e->trying, n->trying ? n->trying : "") || e->basis != n->basis) neg_behind++;
     for (i = 1; i < n->n_events; i++)
         if (!strcmp(n->events[i].phase, n->events[i - 1].phase) && !strcmp(n->events[i].selected, n->events[i - 1].selected)
-            && n->events[i].used_v8 == n->events[i - 1].used_v8) neg_repeats++;
+            && n->events[i].used_v8 == n->events[i - 1].used_v8 && n->events[i].basis == n->events[i - 1].basis
+            && n->events[i].trying && n->events[i - 1].trying && !strcmp(n->events[i].trying, n->events[i - 1].trying))
+            neg_repeats++;
     return n->data_reached;
 }
 
 static void test_neg_log(void)
 {
+    unsigned i;
     dce_cfg_t sc; caller_cfg_t cc;
     dce_neg_t after;
 
@@ -558,6 +565,15 @@ static void test_neg_log(void)
     CHECK_EQ_I(neg_behind, 0);
     CHECK_EQ_I(neg_repeats, 0);
     CHECK(neg_last.n_events >= 3 && neg_last.n_events <= DCE_NEG_EVENTS);
+    /* both menus, and why the modem is on V.22bis */
+    CHECK_EQ_I(neg_last.far_menu, 1);
+    CHECK_EQ_I(neg_last.quick_connect, 0);
+    for (i = 0; i < neg_last.n_events; i++)          /* chosen by V.8: V.8 used */
+        CHECK(neg_last.events[i].basis != V90M_BASIS_V8 || neg_last.events[i].used_v8);
+    CHECK(neg_last.cm_modes & V90M_V8_V22);
+    CHECK(neg_last.jm_modes & V90M_V8_V22);
+    CHECK(neg_last.trying && strcmp(neg_last.trying, "V.22bis") == 0);
+    CHECK_EQ_I(neg_last.basis, V90M_BASIS_V8);
     /* nothing more once data mode was reached */
     CHECK(run_until(p_ip_up, 30000) > 0);
     dce_get_neg(&D, &after);

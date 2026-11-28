@@ -140,6 +140,13 @@ void dce_cfg_default(dce_cfg_t *cfg)
     ppp_config_default(&cfg->ppp);
 }
 
+/* the modem's events, inside v90m_process_*: noted, read after the sample */
+static void modem_event(void *user, v90m_event ev)
+{
+    dce_t *d = user;
+    if (ev == V90M_EV_NEGOTIATION) d->neg_changed = 1;
+}
+
 void dce_init(dce_t *d, const dce_cfg_t *cfg)
 {
     v90m_cfg mc;
@@ -155,7 +162,7 @@ void dce_init(dce_t *d, const dce_cfg_t *cfg)
     v90m_cfg_default(&mc);
     if (cfg->originate) mc.role = V90M_ROLE_ORIGINATE;
     mc.tx_level = cfg->tx_level;
-    mc.modulations = cfg->modulations;
+    mc.modulations = cfg->modulations | V90M_OPT_NEG_EVENTS;
     mc.alaw = d->cfg.alaw;
     mc.codec_linear_rx = cfg->rx_linear != 0;
     mc.max_tx_code = cfg->max_tx_code;
@@ -165,6 +172,7 @@ void dce_init(dce_t *d, const dce_cfg_t *cfg)
     mc.getbit = line_getbit;
     mc.putbit = line_putbit;
     mc.user = d;
+    mc.on_event = modem_event;
     d->modem = v90m_init(d->modem_mem.b, sizeof d->modem_mem.b, &mc, NULL);
     d->v42 = v90m_ec_init(d->v42_mem.b, sizeof d->v42_mem.b, &d->cfg.v42, NULL);
     if (!d->modem || !d->v42) {
@@ -547,50 +555,56 @@ static void ms_step(dce_t *d, int retraining)
  * names the one before) */
 static int moving_mod(const dce_t *d, const v90m_state *ms) { return d->moving && ms->modulation != V90M_CONN_NONE; }
 
-/* a line of the negotiation log in n, if the start-up has moved on since
- * its last one; nothing more once data mode was reached (the stops after it
- * are logged apart) */
-static void neg_note(dce_neg_t *n, uint32_t at_ms, const v90m_diag *g, int used_v8)
+/* a line of the negotiation log, after the sample at which the modem said
+ * that something of it changed (it says nothing more once data mode was
+ * reached: the stops after it are logged apart) */
+static void neg_record(dce_t *d, int used_v8)
 {
+    dce_neg_t *n = &d->neg;
     dce_neg_event_t now, *e;
-    if (n->data_reached) return;
-    n->data_reached = g->data_reached;
-    now.at_ms = at_ms;
-    now.phase = v90m_phase_name(g->phase);
-    now.selected = v90m_conn_name(g->selected);
-    now.used_v8 = used_v8;
-    if (n->n_events) {
+    v90m_diag g;
+    v90m_negotiation o;
+    v90m_get_diag(d->modem, &g);
+    v90m_get_negotiation(d->modem, &o);
+    now.at_ms = d->call_ms;
+    now.phase = v90m_phase_name(g.phase);
+    now.selected = v90m_conn_name(g.selected);
+    /* V.8 may have chosen (our JM) before the modem says it was used */
+    now.used_v8 = used_v8 || o.basis == V90M_BASIS_V8;
+    now.trying = v90m_conn_name(o.trying);
+    now.basis = (int)o.basis;
+    if (n->n_events) {          /* a change of nothing a line shows: the menus */
         e = &n->events[n->n_events - 1];
-        if (!strcmp(e->phase, now.phase) && !strcmp(e->selected, now.selected) && e->used_v8 == now.used_v8) return;
+        if (!strcmp(e->phase, now.phase) && !strcmp(e->selected, now.selected) && e->used_v8 == now.used_v8
+            && !strcmp(e->trying, now.trying) && e->basis == now.basis) return;
     }
     if (n->n_events < DCE_NEG_EVENTS) e = &n->events[n->n_events++];
     else { e = &n->events[DCE_NEG_EVENTS - 1]; n->dropped++; }   /* the newest keeps the last place */
     *e = now;
 }
 
-static void neg_track(dce_t *d, const v90m_state *ms)
-{
-    v90m_diag g;
-    if (d->neg.data_reached) return;
-    v90m_get_diag(d->modem, &g);
-    neg_note(&d->neg, d->call_ms, &g, ms->used_v8);
-}
-
 void dce_get_neg(const dce_t *d, dce_neg_t *n)
 {
     v90m_diag g;
     v90m_state ms;
+    v90m_negotiation o;
+    v90m_qc qc;
     *n = d->neg;
     v90m_get_diag(d->modem, &g);
     v90m_get_state(d->modem, &ms);
-    /* one more look, into the copy: a call that ends here (the caller hung
-     * up) may have moved on since the last one */
-    neg_note(n, d->call_ms, &g, ms.used_v8);
-    n->used_v8 = ms.used_v8;
+    v90m_get_negotiation(d->modem, &o);
+    v90m_get_qc(d->modem, &qc);
+    n->used_v8 = ms.used_v8 || o.basis == V90M_BASIS_V8;
+    n->quick_connect = qc.accepted && !qc.fallback;
     n->data_reached = g.data_reached;
     n->phase = v90m_phase_name(g.phase);
     n->selected = v90m_conn_name(g.selected);
     n->error = v90m_err_name(g.error);
+    n->trying = v90m_conn_name(o.trying);
+    n->basis = (int)o.basis;
+    n->far_menu = o.far_menu;
+    n->cm_modes = o.cm_modes; n->cm_pcm = o.cm_pcm;
+    n->jm_modes = o.jm_modes; n->jm_pcm = o.jm_pcm;
 }
 
 /* after every modem sample; returns 1 while the call is alive */
@@ -598,8 +612,7 @@ static int after_sample(dce_t *d)
 {
     v90m_state ms;
     v90m_get_state(d->modem, &ms);
-    if (d->neg_wait == 0 || ms.end != V90M_END_NONE) neg_track(d, &ms);
-    if (++d->neg_wait == DCE_NEG_SAMPLES) d->neg_wait = 0;
+    if (d->neg_changed) { d->neg_changed = 0; neg_record(d, ms.used_v8); }
     if (ms.end != V90M_END_NONE) {
         end_now(d, ms.end == V90M_END_X2_FAILED ? DCE_END_X2_FAILED
                  : ms.end == V90M_END_K56_FAILED ? DCE_END_K56_FAILED

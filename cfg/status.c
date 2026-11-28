@@ -525,6 +525,49 @@ static void offered_list(sbuf_t *b, uint32_t offered, int json)
     if (!n && !json) sb_puts(b, "nothing");
 }
 
+/* V.8's modes (Table 4/V.8) and PCM modem availability */
+typedef struct { uint32_t bit; const char *text, *key; } v8_name_t;
+static const v8_name_t v8_modes[] = {
+    { ST_V8_V34, "V.34", "v34" }, { ST_V8_V34HD, "V.34 half-duplex", "v34hd" }, { ST_V8_V32, "V.32bis", "v32" },
+    { ST_V8_V22, "V.22bis", "v22" }, { ST_V8_V17, "V.17", "v17" }, { ST_V8_V29, "V.29", "v29" },
+    { ST_V8_V27TER, "V.27ter", "v27ter" }, { ST_V8_V26TER, "V.26ter", "v26ter" }, { ST_V8_V26BIS, "V.26bis", "v26bis" },
+    { ST_V8_V23, "V.23", "v23" }, { ST_V8_V23HD, "V.23 half-duplex", "v23hd" }, { ST_V8_V21, "V.21", "v21" }
+};
+static const v8_name_t v8_pcm[] = {
+    { ST_V8_PCM_ANALOG, "PCM (Analog)", "analog" }, { ST_V8_PCM_DIGITAL, "PCM (Digital)", "digital" },
+    { ST_V8_PCM_V91, "V.91", "v91" }
+};
+/* why the modem is on a modulation: in the summary, in a line, in JSON */
+static const char *const basis_text[] = { "", "our fallback, nothing heard from the caller",
+                                          "the caller's signal heard", "chosen by V.8" };
+static const char *const basis_tag[]  = { "", "fallback", "heard", "V.8" };
+static const char *const basis_json[] = { "none", "trying", "heard", "v8" };
+
+/* the names of the bits set; returns how many */
+static int v8_list(sbuf_t *b, const v8_name_t *t, int n, uint32_t bits, int json)
+{
+    int i, k = 0;
+    for (i = 0; i < n; i++) {
+        if (!(bits & t[i].bit)) continue;
+        if (k++) sb_puts(b, json ? "," : ", ");
+        if (json) { sb_putc(b, '"'); sb_puts(b, t[i].key); sb_putc(b, '"'); }
+        else sb_puts(b, t[i].text);
+    }
+    return k;
+}
+
+static void v8_menu(sbuf_t *b, uint32_t modes, uint32_t pcm, int json)
+{
+    if (json) {
+        sb_puts(b, "{\"modes\":["); v8_list(b, v8_modes, COUNT(v8_modes), modes, 1);
+        sb_puts(b, "],\"pcm\":["); v8_list(b, v8_pcm, COUNT(v8_pcm), pcm, 1);
+        sb_puts(b, "]}");
+        return;
+    }
+    if (!v8_list(b, v8_modes, COUNT(v8_modes), modes, 0)) sb_puts(b, "none");
+    if (pcm) { sb_puts(b, "; "); v8_list(b, v8_pcm, COUNT(v8_pcm), pcm, 0); }
+}
+
 /* seconds with one fraction digit */
 static void put_seconds(sbuf_t *b, uint32_t ms)
 {
@@ -547,8 +590,17 @@ static void call_log_text(sbuf_t *b, const st_call_t *c, int port)
     sb_puts(b, " after "); put_hms(b, c->duration_s, 0);
     sb_puts(b, "\n\nOffered: "); offered_list(b, g->offered, 0);
     sb_puts(b, "\nCaller used V.8: "); sb_puts(b, g->used_v8 ? "yes" : "no");
+    sb_puts(b, "\nCaller's V.8 menu (CM): ");
+    if (g->far_menu) {
+        v8_menu(b, g->cm_modes, g->cm_pcm, 0);
+        sb_puts(b, "\nOur joint menu (JM): "); v8_menu(b, g->jm_modes, g->jm_pcm, 0);
+    } else sb_puts(b, g->quick_connect ? "none (V.92 Quick Connect)" : "not received");
     sb_puts(b, "\nFurthest stage: "); sb_puts(b, known(g->stage));
     sb_puts(b, "\nModulation chosen: "); sb_puts(b, known(g->modulation));
+    sb_puts(b, "\nLast on: ");
+    if (g->basis > ST_BASIS_NONE && g->basis < COUNT(basis_text)) {
+        sb_puts(b, known(g->trying)); sb_puts(b, " ("); sb_puts(b, basis_text[g->basis]); sb_putc(b, ')');
+    } else sb_puts(b, "nothing");
     sb_puts(b, "\nData mode reached: "); sb_puts(b, g->data_reached ? "yes" : "no");
     sb_puts(b, "\nModem error: "); sb_puts(b, known(g->error));
     sb_puts(b, "\n\nTimeline (seconds after the answer, up to data mode)\n");
@@ -559,6 +611,10 @@ static void call_log_text(sbuf_t *b, const st_call_t *c, int port)
         sb_puts(b, "  stage "); sb_puts(b, known(e->stage));
         sb_puts(b, ", modulation "); sb_puts(b, known(e->modulation));
         sb_puts(b, ", V.8 "); sb_puts(b, e->used_v8 ? "yes" : "no");
+        if (e->basis > ST_BASIS_NONE && e->basis < COUNT(basis_tag)) {
+            sb_puts(b, ", on "); sb_puts(b, known(e->trying));
+            sb_puts(b, " ("); sb_puts(b, basis_tag[e->basis]); sb_putc(b, ')');
+        }
         sb_putc(b, '\n');
     }
     if (!n) sb_puts(b, "  nothing: the call ended before the modem ran\n");
@@ -578,8 +634,17 @@ static void call_log_json(sbuf_t *b, const st_call_t *c, int port)
     j_str(b, "end", name_of(end_json, COUNT(end_json), (long)c->end), ",");
     j_key(b, "offered"); sb_putc(b, '['); offered_list(b, g->offered, 1); sb_puts(b, "],");
     j_key(b, "used_v8"); sb_puts(b, g->used_v8 ? "true," : "false,");
+    j_key(b, "quick_connect"); sb_puts(b, g->quick_connect ? "true," : "false,");
+    j_key(b, "v8_menu");
+    if (g->far_menu) {
+        sb_puts(b, "{\"cm\":"); v8_menu(b, g->cm_modes, g->cm_pcm, 1);
+        sb_puts(b, ",\"jm\":"); v8_menu(b, g->jm_modes, g->jm_pcm, 1);
+        sb_puts(b, "},");
+    } else sb_puts(b, "null,");
     j_str(b, "stage", known(g->stage), ",");
     j_str(b, "modulation", known(g->modulation), ",");
+    j_str(b, "trying", known(g->trying), ",");
+    j_str(b, "basis", name_of(basis_json, COUNT(basis_json), (long)g->basis), ",");
     j_key(b, "data_reached"); sb_puts(b, g->data_reached ? "true," : "false,");
     j_str(b, "error", known(g->error), ",");
     j_num(b, "events_dropped", g->dropped, ",");
@@ -591,7 +656,9 @@ static void call_log_json(sbuf_t *b, const st_call_t *c, int port)
         j_num(b, "at_ms", e->at_ms, ",");
         j_str(b, "stage", known(e->stage), ",");
         j_str(b, "modulation", known(e->modulation), ",");
-        j_key(b, "used_v8"); sb_puts(b, e->used_v8 ? "true}" : "false}");
+        j_key(b, "used_v8"); sb_puts(b, e->used_v8 ? "true," : "false,");
+        j_str(b, "trying", known(e->trying), ",");
+        j_str(b, "basis", name_of(basis_json, COUNT(basis_json), (long)e->basis), "}");
     }
     sb_puts(b, "]}\n");
 }

@@ -512,8 +512,9 @@ static void log_last_call(int port)
           (unsigned)h->modulation < sizeof mod_name / sizeof mod_name[0] ? mod_name[h->modulation] : "?",
           (unsigned)h->down_bps, (unsigned)h->up_bps, (unsigned)h->duration_s);
     if (h->neg.valid)
-        logf_(CFG_LOG_INFO, "%s  negotiation: V.8 %s, reached %s, chose %s, error %s (log: /calls/log?port=%d&call=%lu)",
-              who, h->neg.used_v8 ? "yes" : "no", h->neg.stage, h->neg.modulation, h->neg.error,
+        logf_(CFG_LOG_INFO, "%s  negotiation: V.8 %s, reached %s, chose %s, last on %s%s, error %s (log: /calls/log?port=%d&call=%lu)",
+              who, h->neg.used_v8 ? "yes" : "no", h->neg.stage, h->neg.modulation, h->neg.trying,
+              h->neg.basis == ST_BASIS_TRYING ? " (fallback)" : "", h->neg.error,
               port + 1, (unsigned long)h->number);
     if (h->modulation) {
         /* the call object is left as it ended: what the link layer did */
