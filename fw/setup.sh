@@ -20,11 +20,12 @@ BB=busybox-1.36.1
 LIBV90M_VER=0.7.5
 LIBV90M_SHA=1285b10ccdd6778c4e6cb52434bf6322099a92fd729e2cd6ec22f449b2d6b7b5
 
-get() { # get URL FILE SHA256
+get() { # get URL FILE SHA256 [MIRROR]: the mirror when URL does not answer, checked the same
     mkdir -p "$(dirname "$2")"
     if [ -f "$2" ] && echo "$3  $2" | sha256sum -c --status; then echo "have $(basename "$2")"; return; fi
     echo "fetching $1"
-    curl -fL --retry 3 -o "$2.part" "$1"
+    curl -fL --retry 3 --connect-timeout 30 -o "$2.part" "$1" ||
+        { [ -n "$4" ] && echo "fetching $4" && curl -fL --retry 3 --connect-timeout 30 -o "$2.part" "$4"; }
     echo "$3  $2.part" | sha256sum -c --status || { echo "$2: checksum does not match" >&2; exit 1; }
     mv "$2.part" "$2"
 }
@@ -33,8 +34,11 @@ get https://toolchains.bootlin.com/downloads/releases/toolchains/armv5-eabi/tarb
     "$top/toolchain/$TC.tar.bz2" b8e4a8426819eb226d30facf93288855b7710165b5aecc2224b65936b64bc3ad
 get https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-$KVER.tar.xz \
     "$fw/dl/linux-$KVER.tar.xz" d1054ab4803413efe2850f50f1a84349c091631ec50a1cf9e891d1b1f9061835
+# busybox.net does not always answer GitHub's runners; Buildroot's source
+# mirror keeps the same tarball
 get https://busybox.net/downloads/$BB.tar.bz2 \
-    "$fw/dl/$BB.tar.bz2" b8cc24c9574d809e7279c3be349795c5d5ceb6fdf19ca709f80cde50e47de314
+    "$fw/dl/$BB.tar.bz2" b8cc24c9574d809e7279c3be349795c5d5ceb6fdf19ca709f80cde50e47de314 \
+    https://sources.buildroot.net/busybox/$BB.tar.bz2
 get https://swupdate.openvpn.org/community/releases/openvpn-2.6.12.tar.gz \
     "$fw/dl/openvpn-2.6.12.tar.gz" 1c610fddeb686e34f1367c347e027e418e07523a10f4d8ce4a2c2af2f61a1929
 get https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-2.28.9/mbedtls-2.28.9.tar.bz2 \
