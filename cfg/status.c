@@ -539,9 +539,10 @@ static const v8_name_t v8_pcm[] = {
 };
 /* why the modem is on a modulation: in the summary, in a line, in JSON */
 static const char *const basis_text[] = { "", "our fallback, nothing heard from the caller",
-                                          "the caller's signal heard", "chosen by V.8" };
-static const char *const basis_tag[]  = { "", "fallback", "heard", "V.8" };
-static const char *const basis_json[] = { "none", "trying", "heard", "v8" };
+                                          "the caller's signal heard", "chosen by V.8",
+                                          "V.92 Quick Connect" };
+static const char *const basis_tag[]  = { "", "fallback", "heard", "V.8", "QC" };
+static const char *const basis_json[] = { "none", "trying", "heard", "v8", "qc" };
 
 /* the names of the bits set; returns how many */
 static int v8_list(sbuf_t *b, const v8_name_t *t, int n, uint32_t bits, int json)

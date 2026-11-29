@@ -85,7 +85,7 @@ typedef enum {
  * The names are libv90modem's own (static strings, NULL = not known). */
 #define STATUS_NEG_EVENTS 16
 /* why the start-up is on a modulation (libv90modem's v90m_basis) */
-enum { ST_BASIS_NONE = 0, ST_BASIS_TRYING, ST_BASIS_HEARD, ST_BASIS_V8 };
+enum { ST_BASIS_NONE = 0, ST_BASIS_TRYING, ST_BASIS_HEARD, ST_BASIS_V8, ST_BASIS_QC };
 /* V.8's modulation modes, bit n for item n of Table 4/V.8, and its PCM
  * modem availability (libv90modem's V90M_V8_*) */
 #define ST_V8_V34     0x0002u

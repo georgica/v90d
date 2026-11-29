@@ -950,12 +950,16 @@ static void test_call_log(void)
         /* Quick Connect: V.8 used, and no menus to show */
         {
             st_call_t q = m;
-            q.neg.far_menu = 0; q.neg.quick_connect = 1;
+            q.neg.far_menu = 0; q.neg.quick_connect = 1; q.neg.basis = ST_BASIS_QC;
+            q.neg.n_events = 1; q.neg.events[0].trying = "V.90"; q.neg.events[0].basis = ST_BASIS_QC;
             status_add_call(&p3, &q);
             CHECK(status_render_call_log(three, 1, 2, 0, html, sizeof html) > 0);
             CHECK(has(html, "\nCaller's V.8 menu (CM): none (V.92 Quick Connect)\nFurthest stage: "));
             CHECK(status_render_call_log(three, 1, 2, 1, json, sizeof json) > 0 && json_ok(json));
             CHECK(has(json, "\"quick_connect\":true,\"v8_menu\":null,"));
+            CHECK(has(json, "\"basis\":\"qc\",\"data_reached\""));
+            CHECK(status_render_call_log(three, 1, 2, 0, html, sizeof html) > 0);
+            CHECK(has(html, "\nLast on: V.90 (V.92 Quick Connect)\n") && has(html, ", on V.90 (QC)\n"));
         }
         /* nothing in common, and a modem on nothing */
         m.neg.jm_modes = 0; m.neg.jm_pcm = 0; m.neg.cm_pcm = 0; m.neg.trying = "none"; m.neg.basis = ST_BASIS_NONE;

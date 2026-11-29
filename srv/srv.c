@@ -515,7 +515,7 @@ typedef char neg_values_same[(NEG_SAME(ST_V8_V34, V90M_V8_V34) && NEG_SAME(ST_V8
     && NEG_SAME(ST_V8_PCM_ANALOG, V90M_V8_PCM_ANALOG) && NEG_SAME(ST_V8_PCM_DIGITAL, V90M_V8_PCM_DIGITAL)
     && NEG_SAME(ST_V8_PCM_V91, V90M_V8_PCM_V91) && NEG_SAME(ST_BASIS_NONE, V90M_BASIS_NONE)
     && NEG_SAME(ST_BASIS_TRYING, V90M_BASIS_TRYING) && NEG_SAME(ST_BASIS_HEARD, V90M_BASIS_HEARD)
-    && NEG_SAME(ST_BASIS_V8, V90M_BASIS_V8)) ? 1 : -1];
+    && NEG_SAME(ST_BASIS_V8, V90M_BASIS_V8) && NEG_SAME(ST_BASIS_QC, V90M_BASIS_QC)) ? 1 : -1];
 
 /* the negotiation log of the call that ended, for its line of history */
 static void neg_history(const srv_t *s, st_neg_t *h)

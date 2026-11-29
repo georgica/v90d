@@ -432,7 +432,8 @@ diagnostics" and "The negotiation").
 - A modulation is "chosen" only once the library takes it as such. "Last on"
   and a timeline line's `on ...` say more: `fallback`, ours for a caller
   without V.8, nothing of the caller heard on it; `heard`, the caller's
-  signal for it came; `V.8`, the JM chose it.
+  signal for it came (x2 and K56flex too); `V.8`, the JM chose it; `QC`, a
+  V.92 Quick Connect.
 - The menus list what V.8 itself names (V.23 and V.17 too, which the modem
   does not have). "Not received": no CM came, or none we understood. "None
   (V.92 Quick Connect)": a Quick Connect took V.8's place, which has no
@@ -444,9 +445,10 @@ diagnostics" and "The negotiation").
 - The error is "none" when the call ended while the modem was still running,
   for instance because the caller hung up.
 
-In the JSON, `quick_connect` is `true` or `false`; `v8_menu` is `null` or `{"cm":{"modes":[...],"pcm":[...]},
-"jm":{...}}`; `trying` and `basis` (`none`, `trying`, `heard`, `v8`) stand
-in the object and in each event.
+In the JSON, `quick_connect` is `true` or `false`; `v8_menu` is `null` or
+`{"cm":{"modes":[...],"pcm":[...]},"jm":{...}}`; `trying` and `basis`
+(`none`, `trying`, `heard`, `v8`, `qc`) stand in the object and in each
+event.
 
 ## Status views
 
