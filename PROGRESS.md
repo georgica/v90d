@@ -3420,3 +3420,28 @@ and its log, open in the pop-up (transcribed from the screenshot):
 
 Why the call ended with "error" has not been looked into: this log stops at
 data mode. The fixes from the review have not been run on a box.
+
+## 0.14.3: libv90modem 0.7.5, how a call ended, and what waited on main (2026-11-28)
+
+- **libv90modem 0.7.5** (from 0.7.4; additive, the same ABI, the same
+  `v90m_mem_size()`): a caller's retrain request in V.90 Phase 4 is
+  answered when its Tone A comes with the 1800 Hz guard tone (an Agere
+  modem behind a FRITZ!Box hung up after 32 s); V.90 Phase 4 has one time
+  limit, about 25 s as V.90 9.4.1 sets it, instead of about 36 s; a rate
+  renegotiation no longer loses the call when our receiver has got worse
+  (a B1 that cannot be decoded there starts a retrain instead).
+- After a V.34 or V.90 call that reached data mode and was ended by one of
+  the modem's checks, the log says which and where (srv_data_end_text,
+  from v90m_get_data_end), for example `modem ended: signal in reneg_b1, a
+  renegotiation begun by the caller, 2380 ms in, data again to the caller,
+  asked 31200 bit/s, offered 28800; SNR 18.9 dB, level -0.5 dB`. Nothing
+  when the caller or v90d hung up first.
+- With them, from main since 0.14.2: the negotiation log of every answered
+  call and its review fixes (above; pull requests #40 and #41), Neverwinter
+  Nights on 1 696 738 4825 in the starter list (Netstalgia's signed list,
+  #42), and why a PPP login failed in the log (no such user, the wrong
+  password, the right one in another letter case, the LAN Manager answer
+  alone, a malformed answer; the name only when it is a user's, #43).
+- Tests: srv (the line for each case: no report, data mode, a
+  renegotiation of the caller's and of ours, a retrain's phase, NULL, a
+  short buffer).

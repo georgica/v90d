@@ -2159,6 +2159,46 @@ static void test_vj_text(void)
     CHECK(srv_vj_text(NULL, b, sizeof b) == 0);
 }
 
+/* the line of a call's log that says how a call that reached data mode
+ * ended (srv_data_end_text), from libv90modem's v90m_data_end */
+static void test_data_end_text(void)
+{
+    v90m_data_end e; char b[240];
+    memset(&e, 0, sizeof e);
+    e.reneg_far = -1; e.reneg_ms = -1; e.snr_db10 = -1;
+    CHECK(srv_data_end_text(&e, b, sizeof b) == 0 && b[0] == 0);    /* no report: nothing */
+    e.check = V90M_STOP_SIGNAL; e.stage = V90M_STAGE_DATA;
+    e.snr_db10 = 265; e.level_db10 = -134; e.quiet_ms = 510;
+    CHECK(srv_data_end_text(&e, b, sizeof b) > 0);
+    CHECK(strcmp(b, "modem ended: signal in data; SNR 26.5 dB, level -13.4 dB, quiet 510 ms") == 0);
+    /* in the B1 of a renegotiation the caller began */
+    e.check = V90M_STOP_SIGNAL; e.stage = V90M_STAGE_RENEG_B1; e.reneg_far = 1; e.reneg_ms = 2380;
+    e.tx_again = 1; e.rx_again = 0; e.far_ask_bps = 31200; e.our_rx_bps = 28800;
+    e.snr_db10 = 189; e.level_db10 = -5; e.quiet_ms = 0;
+    srv_data_end_text(&e, b, sizeof b);
+    CHECK(strcmp(b, "modem ended: signal in reneg_b1, a renegotiation begun by the caller, 2380 ms in,"
+                    " data again to the caller, asked 31200 bit/s, offered 28800; SNR 18.9 dB, level -0.5 dB") == 0);
+    /* ours, before anything came back */
+    e.check = V90M_STOP_CLEARDOWN_OURS; e.stage = V90M_STAGE_RENEG_S; e.reneg_far = 0; e.reneg_ms = 0;
+    e.tx_again = 0; e.far_ask_bps = 0; e.our_rx_bps = 0; e.snr_db10 = 0; e.level_db10 = 0;
+    srv_data_end_text(&e, b, sizeof b);
+    CHECK(strcmp(b, "modem ended: cleardown_ours in reneg_s, a renegotiation begun by us, 0 ms in; SNR 0.0 dB, level 0.0 dB") == 0);
+    /* in a retrain: its phase, no SNR or level */
+    memset(&e, 0, sizeof e);
+    e.check = V90M_STOP_RETRAIN_FAILED; e.stage = V90M_STAGE_RETRAIN; e.retrain_phase = V90M_PHASE_PHASE4;
+    e.reneg_far = -1; e.reneg_ms = -1; e.snr_db10 = -1;
+    srv_data_end_text(&e, b, sizeof b);
+    {
+        char want[120];
+        snprintf(want, sizeof want, "modem ended: retrain_failed in retrain (%s)", v90m_phase_name(V90M_PHASE_PHASE4));
+        CHECK(strcmp(b, want) == 0);
+    }
+    CHECK(srv_data_end_text(NULL, b, sizeof b) == 0 && b[0] == 0);
+    e.check = V90M_STOP_SIGNAL; e.stage = V90M_STAGE_DATA; e.snr_db10 = 265;
+    srv_data_end_text(&e, b, 10);
+    CHECK(strlen(b) == 9);
+}
+
 static void test_heavy_guard(void)
 {
     cfg_t c; int slot = 0;
@@ -2413,6 +2453,7 @@ int main(void)
     test_heavy_guard();
     test_k56_text();
     test_qc_text();
+    test_data_end_text();
     test_vj_text();
     test_mppe_note();
     test_ppp_trace_text();
