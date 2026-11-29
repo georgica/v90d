@@ -193,6 +193,47 @@ size_t srv_qc_text(const v90m_qc *q, char *buf, size_t n)
     return r < 0 ? 0 : (size_t)r < n ? (size_t)r : n - 1;
 }
 
+/* a tenth-unit value as "-13.4" */
+static void tenths(char *b, size_t n, int v)
+{
+    int a = v < 0 ? -v : v;
+    snprintf(b, n, "%s%d.%d", v < 0 ? "-" : "", a / 10, a % 10);
+}
+
+size_t srv_data_end_text(const v90m_data_end *e, char *buf, size_t n)
+{
+    char where[200] = "", snr[16], lvl[16];
+    size_t at;
+    int r;
+    if (!buf || !n) return 0;
+    buf[0] = 0;
+    if (!e || e->check == V90M_STOP_NONE) return 0;
+    if (e->stage == V90M_STAGE_RETRAIN)
+        snprintf(where, sizeof where, " (%s)", v90m_phase_name(e->retrain_phase));
+    else if (e->reneg_far >= 0) {
+        at = (size_t)snprintf(where, sizeof where, ", a renegotiation begun by %s, %d ms in",
+                              e->reneg_far ? "the caller" : "us", e->reneg_ms < 0 ? 0 : e->reneg_ms);
+        if (at < sizeof where && (e->tx_again || e->rx_again))
+            at += (size_t)snprintf(where + at, sizeof where - at, ", data again %s",
+                                   e->tx_again && e->rx_again ? "both ways" : e->tx_again ? "to the caller" : "from the caller");
+        if (at < sizeof where && (e->far_ask_bps || e->our_rx_bps))
+            snprintf(where + at, sizeof where - at, ", asked %d bit/s, offered %d", e->far_ask_bps, e->our_rx_bps);
+    }
+    if (e->stage == V90M_STAGE_RETRAIN || e->snr_db10 < 0)
+        r = snprintf(buf, n, "modem ended: %s in %s%s", v90m_stop_name(e->check), v90m_stage_name(e->stage), where);
+    else {
+        tenths(snr, sizeof snr, e->snr_db10);
+        tenths(lvl, sizeof lvl, e->level_db10);
+        if (e->quiet_ms > 0)
+            r = snprintf(buf, n, "modem ended: %s in %s%s; SNR %s dB, level %s dB, quiet %d ms",
+                         v90m_stop_name(e->check), v90m_stage_name(e->stage), where, snr, lvl, e->quiet_ms);
+        else
+            r = snprintf(buf, n, "modem ended: %s in %s%s; SNR %s dB, level %s dB",
+                         v90m_stop_name(e->check), v90m_stage_name(e->stage), where, snr, lvl);
+    }
+    return r < 0 ? 0 : (size_t)r < n ? (size_t)r : n - 1;
+}
+
 size_t srv_k56_text(const v90m_k56 *k, char *buf, size_t n)
 {
     static const char *const vers[4] = { "no versions", "version 1", "version 2", "versions 1 and 2" };

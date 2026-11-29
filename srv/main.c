@@ -553,7 +553,11 @@ static void log_last_call(int port)
         /* an answered K56flex offer: which version the client chose, and
          * whether we took it (a version-1 client is declined and goes on
          * as V.34 or V.90) */
-        v90m_k56 f; v90m_qc qc; char t[200];
+        v90m_k56 f; v90m_qc qc; v90m_data_end de; char t[240];
+        /* a call that reached data mode: which of the modem's checks ended
+         * it, and where (nothing when the caller or v90d hung up first) */
+        v90m_get_data_end(S[port].dce.modem, &de);
+        if (srv_data_end_text(&de, t, sizeof t)) logf_(CFG_LOG_INFO, "%s  %s", who, t);
         v90m_get_k56(S[port].dce.modem, &f);
         if (srv_k56_text(&f, t, sizeof t)) logf_(CFG_LOG_INFO, "%s  %s", who, t);
         /* a caller that asked for V.92 Quick Connect: what came of it */

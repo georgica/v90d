@@ -201,6 +201,15 @@ size_t  srv_k56_text(const v90m_k56 *k, char *buf, size_t n);
  * "" and 0 when it did not ask (or q is NULL); otherwise the length, cut
  * to fit n. */
 size_t  srv_qc_text(const v90m_qc *q, char *buf, size_t n);
+/* The line of a call's log that says how a call that reached data mode
+ * ended, from libv90modem's v90m_data_end (0.7.5): which of the modem's
+ * checks fired and where (data mode, a part of a rate renegotiation with
+ * who began it, how far in, which way data had come back and the rates
+ * asked and offered, or a retrain's phase), with the receiver's SNR, level
+ * and how long it had been quiet. "" and 0 with no report (the call goes
+ * on, its start-up failed, or the modulation does not report; or e is
+ * NULL); otherwise the length, cut to fit n. */
+size_t  srv_data_end_text(const v90m_data_end *e, char *buf, size_t n);
 /* The Van Jacobson header compression line of a call's log: each way, the
  * TCP packets sent compressed of all sent with a slot, and the slots; the
  * packets dropped. "" and 0 when it was agreed neither way. */
