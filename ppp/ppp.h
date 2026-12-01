@@ -168,7 +168,9 @@ typedef struct {
     uint32_t dns1, dns2;       /* RFC 1877 answers; 0 rejects the option */
 
     /* --- link --- */
-    uint16_t mru;              /* our MRU, 0 or 1500 = default (not sent) */    uint32_t accm;             /* control characters the peer must escape
+    uint16_t mru;              /* our MRU, 0 or 1500 = default (not sent) */
+    uint16_t mss_max;          /* the largest TCP MSS the caller's own path takes (the
+                                  tunnel's MTU less 40); 0 = no cap of its own */    uint32_t accm;             /* control characters the peer must escape
                                   towards us; default 0 (none) */
     uint8_t  no_pfc;           /* nonzero: no Protocol-Field-Compression */
     uint8_t  no_acfc;          /* nonzero: no Address/Control compression */

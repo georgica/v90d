@@ -3560,3 +3560,27 @@ data mode. The fixes from the review have not been run on a box.
   as agreed and the MSS in use (counters.peer_mru, our_mru, mss) instead of
   the values after the hang-up.
 - Tests: all v90d host groups (36) pass; the daemon builds clean.
+
+## 0.14.9: TCP held to the tunnel's MTU (the full-size packets that never came)
+
+- **Found the cause** of the 1500-octet packets that never reached test
+  callers on the OBi200 and the HT802 alike (0.14.7 and 0.14.8 chased it in
+  the wrong place). On a port that may encrypt (any login), the tunnel to
+  the kernel is 4 octets short of the MRU (1496), so an encrypted frame
+  always fits (netsvc.c). A call that does not encrypt still said MSS 1460
+  (0.14.6 took MPPE's 4 off only once MPPE was on), so a server sent
+  1500-octet segments, the kernel turned each away from the 1496 tunnel
+  with an ICMP "fragmentation needed", and a server that never acts on that
+  ICMP (it may not even reach it through carrier-grade NAT) kept resending
+  the same 1500 octets: the page stalled. A raw capture of the modem's
+  side showed the box sending the connection's SYN-ACK and nothing more; a
+  caller at MRU 1496 got every page (16 KB at 4.2 KB/s).
+- Now every call's TCP MSS is also held to the tunnel's MTU less 40
+  (srv_tun_mtu, shared with netsvc.c so the two cannot drift apart; ppp
+  mss_max in ppp_link_mss): 1456 on a port with a login, 1460 without.
+  This is every box and every service where a login is set, WebTV ports
+  included (the box's login is PAP, but the port's tunnel is still the
+  short one).
+- Tests: ppp test_mss_cap (both MRUs 1500, cap 1456: a SYN-ACK held to
+  1456, checksum right); srv test_tun_mss (a login gives tunnel 1496 and a
+  cap of 1456, none gives 1500 and 1460). All v90d host groups (36) pass.

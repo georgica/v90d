@@ -199,6 +199,11 @@ static void tenths(char *b, size_t n, int v)
     snprintf(b, n, "%s%d.%d", v < 0 ? "-" : "", a / 10, a % 10);
 }
 
+int srv_tun_mtu(const cfg_t *c)
+{
+    return c->mru - (c->auth != CFG_AUTH_NONE ? PPP_MPPE_OVERHEAD : 0);
+}
+
 const char *srv_retrain_whose(int cause)
 {
     switch (cause) {
@@ -648,7 +653,10 @@ static void call_start(srv_t *s)
     /* the callers' name server: the box (dnsrelay.h), or the servers themselves */
     if (c->dns_relay) { d.ppp.dns1 = c->ppp_local; d.ppp.dns2 = 0; }
     else { d.ppp.dns1 = c->dns[0]; d.ppp.dns2 = c->dns[1]; }
-    d.ppp.mru = (uint16_t)c->mru;    /* LCP echo keepalive; never for a WebTV box, which answers no
+    d.ppp.mru = (uint16_t)c->mru;
+    /* TCP held to what the tunnel takes (srv_tun_mtu): on a port that may
+     * encrypt it is 4 octets short of the MRU even when this call does not */
+    d.ppp.mss_max = (uint16_t)(srv_tun_mtu(c) > 40 ? srv_tun_mtu(c) - 40 : 0);    /* LCP echo keepalive; never for a WebTV box, which answers no
      * Echo-Request (a lost line still ends the call through the modem) */
     d.ppp.echo_interval_ms = s->webtv ? 0 : (uint32_t)c->echo_interval * 1000u;
     /* [ppp] compression: CCP with Deflate and MPPC; off, CCP only for a
