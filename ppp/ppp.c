@@ -782,6 +782,9 @@ static void lcp_up(ppp_fsm_t *f)
     p->lcp.peer_mru = p->peer_mru;
     p->ipcp.peer_mru = p->peer_mru;
     p->ccp.peer_mru = p->peer_mru;
+    p->cnt.peer_mru = p->peer_mru;
+    p->cnt.our_mru = p->mru;
+    p->cnt.mss = (uint16_t)ppp_link_mss(p);
     /* ... and what we asked for governs what we accept */
     p->rx.rx_accm = p->w_accm ? p->accm : 0xffffffffu;
     p->rx_pfc = p->w_pfc;
@@ -2828,7 +2831,9 @@ unsigned ppp_link_mss(const ppp_t *p)
 {
     unsigned m = p->peer_mru < p->mru ? p->peer_mru : p->mru;
     if (p->tx_alg == PPP_COMP_MPPE || p->rx_alg == PPP_COMP_MPPE) m -= PPP_MPPE_OVERHEAD;
-    return m > 40 ? m - 40 : 0;
+    m = m > 40 ? m - 40 : 0;
+    if (p->cfg.mss_max && m > p->cfg.mss_max) m = p->cfg.mss_max;
+    return m;
 }
 
 /* a SYN either way: its MSS lowered to fit the link, in buf (a copy when the
@@ -2838,6 +2843,7 @@ static const uint8_t *clamp_syn(ppp_t *p, const uint8_t *pkt, size_t len)
     unsigned mss;
     if (!is_syn(pkt, len) || len > sizeof p->mssbuf) return pkt;
     mss = ppp_link_mss(p);
+    p->cnt.mss = (uint16_t)mss;
     if (pkt != p->mssbuf && pkt != p->vjbuf) { memcpy(p->mssbuf, pkt, len); pkt = p->mssbuf; }
     if (ppp_mss_clamp((uint8_t *)(uintptr_t)pkt, len, mss)) p->cnt.mss_clamped++;
     return pkt;

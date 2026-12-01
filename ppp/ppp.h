@@ -169,6 +169,8 @@ typedef struct {
 
     /* --- link --- */
     uint16_t mru;              /* our MRU, 0 or 1500 = default (not sent) */
+    uint16_t mss_max;          /* the largest TCP MSS the box's own path takes (its
+                                  LAN's MTU less 40); 0 = no cap of its own */
     uint32_t accm;             /* control characters the peer must escape
                                   towards us; default 0 (none) */
     uint8_t  no_pfc;           /* nonzero: no Protocol-Field-Compression */
@@ -259,6 +261,9 @@ typedef struct {
     uint32_t tx_dropped;       /* control frames lost to a full tx buffer */
     uint32_t tx_too_big;       /* IP datagrams over the peer's MRU: dropped */
     uint32_t mss_clamped;      /* TCP SYNs (either way) whose MSS was lowered to fit */
+    uint16_t peer_mru, our_mru;  /* the MRUs as LCP last agreed them (0: never opened);
+                                    kept after the link goes down, for the call's log */
+    uint16_t mss;              /* the MSS SYNs were last held to (ppp_link_mss) */
     /* packet compression. The algorithms are the last ones agreed in this
      * session (PPP_COMP_*): they stay when CCP or the link goes down, so
      * that the figures can be read after the call. */

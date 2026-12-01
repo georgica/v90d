@@ -2165,17 +2165,50 @@ static void test_mtu_note(void)
 {
     ppp_status_t ps; char b[200];
     memset(&ps, 0, sizeof ps);
+    /* the live MRUs are back to 1500 after the call: the kept ones count */
     ps.our_mru = 1500; ps.peer_mru = 1500;
+    ps.counters.our_mru = 1500; ps.counters.peer_mru = 1500; ps.counters.mss = 1460;
     CHECK(srv_mtu_note(&ps, b, sizeof b) == 0 && b[0] == 0);
-    ps.peer_mru = 576; ps.counters.mss_clamped = 3; ps.counters.tx_too_big = 2;
+    ps.counters.peer_mru = 576; ps.counters.mss = 536;
+    ps.counters.mss_clamped = 3; ps.counters.tx_too_big = 2;
     CHECK(srv_mtu_note(&ps, b, sizeof b) > 0);
     CHECK(strcmp(b, "packet size: the caller takes 576 octets, we take 1500; "
                     "3 TCP connections held to 536 octets a segment; 2 packets too big for the caller dropped") == 0);
-    ps.peer_mru = 1500; ps.counters.mss_clamped = 0;
+    /* both 1500, held by the box's own cap (an OBi200's LAN at 1496) */
+    ps.counters.peer_mru = 1500; ps.counters.mss = 1456; ps.counters.tx_too_big = 0;
+    CHECK(srv_mtu_note(&ps, b, sizeof b) > 0);
+    CHECK(strcmp(b, "packet size: the caller takes 1500 octets, we take 1500; "
+                    "3 TCP connections held to 1456 octets a segment") == 0);
+    ps.counters.tx_too_big = 2; ps.counters.mss_clamped = 0;
     CHECK(srv_mtu_note(&ps, b, sizeof b) > 0);
     CHECK(strcmp(b, "packet size: the caller takes 1500 octets, we take 1500; "
                     "2 packets too big for the caller dropped") == 0);
     CHECK(srv_mtu_note(NULL, b, sizeof b) == 0 && b[0] == 0);
+}
+
+/* the box's LAN MTU caps the TCP MSS of every call (srv_set_lan_mtu): an
+ * OBi200's switch drops full-size frames, so its LAN is at 1496; a LAN at
+ * 1500 adds no cap of its own */
+static void test_lan_mtu(void)
+{
+    cfg_t c;
+    base_cfg(&c);
+    line_init();
+    srv_init(&S, &c, 31, lan_rx, NULL);
+    srv_set_lan_mtu(&S, 1496);
+    srv_set_clock(&S, 1000000000u);
+    run_ms(300);
+    place_call("5551234", 9000);
+    CHECK_EQ_I(S.dce.cfg.ppp.mss_max, 1456);
+    hang_up();
+    line_init();
+    srv_init(&S, &c, 31, lan_rx, NULL);
+    srv_set_lan_mtu(&S, 1500);
+    srv_set_clock(&S, 1000000000u);
+    run_ms(300);
+    place_call("5551234", 9000);
+    CHECK_EQ_I(S.dce.cfg.ppp.mss_max, 0);
+    hang_up();
 }
 
 /* who began a retrain or renegotiation, as the call's log says it
@@ -2488,6 +2521,7 @@ int main(void)
     test_qc_text();
     test_retrain_whose();
     test_mtu_note();
+    test_lan_mtu();
     test_data_end_text();
     test_vj_text();
     test_mppe_note();

@@ -3513,3 +3513,31 @@ data mode. The fixes from the review have not been run on a box.
   UDP, cut short) and test_mss_link (a caller with MRU 296: SYNs both ways
   held to 256, the sender's buffer untouched, too-big datagrams counted);
   srv test_mtu_note.
+
+## 0.14.7: the OBi200 loads every page; the packet-size line tells the truth (2026-12-01)
+
+- **OBi200: full-size packets from the internet never arrived.** On our
+  own OBi200, through a USR 56K at V.92, pings of every size and small
+  replies came through, but pages whose server sends full 1500-octet TCP
+  segments (nitrate92.space, speedtest.tele2.net) never loaded: in a capture
+  the full segments of a burst were missing and only a shorter last one
+  arrived; servers that send 1496-octet packets or less (Cloudflare, AWS)
+  were fine; with the caller at MTU 1400 every one of them loaded (16 KB at
+  4 KB/s). The OBi's switch puts every frame for the CPU port in EtherType
+  DSA (8 more octets), and 1514 + 8 + 4 is over its 1522-octet limit. Now
+  the OBi's start script sets its LAN port to MTU 1496, and v90d reads the
+  LAN MTU (srv_set_lan_mtu) and holds every call's TCP to it less 40
+  (ppp mss_max, in ppp_link_mss), so no server sends it a frame the switch
+  drops. A LAN at 1500 (the HT802, HT801) adds no cap. Raising the switch's
+  own frame limit would be the better fix, but which bit does that on this
+  chip (product 0xc00) is not known, and a wrong guess there could cut off
+  a box that is reached only through that port.
+- **The `packet size:` line after a call** (0.14.6) printed the MRUs as
+  they are after the hang-up (1500 both) and an MSS worked out from those:
+  the agreed MRUs and the MSS in use are now kept in the counters for it
+  (counters.peer_mru, our_mru, mss).
+- Tests: ppp test_mss_cap (both MRUs 1500, cap 1456: a SYN-ACK held to
+  1456, checksum right), test_mss_link (the agreed MRUs and MSS kept after
+  ppp_lower_down); srv test_lan_mtu (1496 gives 1456, 1500 none),
+  test_mtu_note (from the kept values, an OBi's cap at both 1500).
+- On a box: not yet; the OBi200 at home takes this release next.
