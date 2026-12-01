@@ -3464,8 +3464,14 @@ data mode. The fixes from the review have not been run on a box.
 - Tests: srv test_retrain_whose (the caller's, too many receive errors, the
   new cause, an unknown one).
 
-## 0.14.5: the HT802 V1.5A (2026-12-01, with libv90modem 0.7.8)
+## 0.14.5: libv90modem 0.7.8, the HT802 V1.5A, WebTV 800 numbers at V.34 (2026-12-01)
 
+- **libv90modem 0.7.8** (from 0.7.7; additive, SONAME .so.0.7, the same
+  `v90m_mem_size()`): K56flex keeps its lock across a stream slip during
+  the V.34-upstream retrain; V.34 Phase 2 sends its reversal when the line
+  delay is over 202 samples (the calling side, and an answerer with a long
+  echo delay); a negotiation report API (v90m_get_negotiation, Matthew
+  Harrold), off by default and not used by v90d yet. No new end causes.
 - **HT802 V1.5A** (part `9610003715A`, issue #48): the loader starts v90d on
   it. Its owner flashed v0.14.5-rc1: the box came up, port 1 answered, and a
   V.90 call reached data mode in 9.5 s. The board has the V1.6A's layout
