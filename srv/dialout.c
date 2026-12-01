@@ -1,0 +1,484 @@
+/* A Hayes-style modem on an FXO line (dialout.h). Ours; written for this
+ * project. */
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+#include "dialout.h"
+#include "sintab.h"    /* tel/: the same table as the telephony layer's tones */
+
+#define FS          8000
+#define BLOCK       80              /* 10 ms */
+#define MS(x)       ((uint32_t)(x) * (FS / 1000))
+#define S_RINGS     0               /* rings before answering, 0 = never */
+#define S_RINGCNT   1
+#define S_ESC       2
+#define S_CR        3
+#define S_LF        4
+#define S_BS        5
+#define S_CARRIER   7               /* seconds for the modem to connect */
+#define S_COMMA     8               /* seconds of a ',' */
+#define S_GUARD     12              /* fiftieths of a second around "+++" */
+/* a dial tone: this much power (mean square, -35 dBm0 on the G.711 tables'
+ * scale, 0 dBm0 = 15770 RMS) for DIALTONE_MS running */
+#define DIALTONE_POW    78600
+#define DIALTONE_MS     500
+#define DIALTONE_MAX_MS 5000        /* then NO DIALTONE */
+#define DTMF_ON         MS(100)
+#define DTMF_OFF        MS(100)
+#define HANGUP_MAX      MS(10000)   /* an orderly end that takes longer is cut */
+#define RING_RESET      MS(8000)    /* no ring this long: the count starts again */
+
+enum { R_OK = 0, R_CONNECT = 1, R_RING = 2, R_NOCARRIER = 3, R_ERROR = 4, R_NODIALTONE = 6, R_BUSY = 7, R_NOANSWER = 8 };
+static const char *const RTEXT[] = { "OK", "CONNECT", "RING", "NO CARRIER", "ERROR", "", "NO DIALTONE", "BUSY", "NO ANSWER" };
+
+static void out(dialout_t *d, const char *s, size_t n) { if (n) d->out(d->ctx, (const uint8_t *)s, n); }
+static void outs(dialout_t *d, const char *s) { out(d, s, strlen(s)); }
+
+static void logm(dialout_t *d, const char *fmt, ...)
+{
+    char m[160];
+    va_list ap;
+    if (!d->log) return;
+    va_start(ap, fmt);
+    vsnprintf(m, sizeof m, fmt, ap);
+    va_end(ap);
+    d->log(d->ctx, m);
+}
+
+static void result(dialout_t *d, int code)
+{
+    char b[48];
+    if (d->quiet || d->silent) return;
+    if (code == R_CONNECT && d->verbose && d->rate > 0) snprintf(b, sizeof b, "\r\nCONNECT %d\r\n", d->rate);
+    else if (d->verbose) snprintf(b, sizeof b, "\r\n%s\r\n", RTEXT[code]);
+    else snprintf(b, sizeof b, "%d\r", code);
+    outs(d, b);
+}
+
+static void defaults(dialout_t *d)
+{
+    memset(d->s, 0, sizeof d->s);
+    d->s[S_ESC] = '+'; d->s[S_CR] = 13; d->s[S_LF] = 10; d->s[S_BS] = 8;
+    d->s[6] = 2; d->s[S_CARRIER] = 50; d->s[S_COMMA] = 2; d->s[10] = 14; d->s[S_GUARD] = 50;
+    d->echo = 1; d->verbose = 1; d->quiet = 0; d->dtr_mode = 2;
+}
+
+void dialout_init(dialout_t *d, const dce_cfg_t *base, dialout_out_fn o, dialout_log_fn log, void *ctx)
+{
+    memset(d, 0, sizeof *d);
+    d->base = *base;
+    d->out = o; d->log = log; d->ctx = ctx;
+    defaults(d);
+}
+
+static void raw_rx(void *ctx, const uint8_t *oct, size_t n)
+{
+    dialout_t *d = ctx;
+    if (d->state == DIALOUT_ONLINE) d->out(d->ctx, oct, n);
+    /* commands (after +++) or ending: the far end's octets are dropped */
+}
+
+static void start_call(dialout_t *d, int answer)
+{
+    dce_cfg_t c = d->base;
+    c.originate = !answer;
+    /* the line is analogue at our end: no PCM modulation answering on it */
+    if (answer) c.modulations &= ~(unsigned)(V90M_MOD_V90 | V90M_MOD_V92 | V90M_MOD_X2 | V90M_MOD_K56);
+    c.raw_rx = raw_rx;
+    c.raw_ec = 1;
+    c.ppp_detect = 0;
+    c.ppp.ctx = d;
+    dce_init(&d->dce, &c);
+    d->in_call = 1;
+    d->answering = answer;
+    d->gave_up = 0;
+    d->tx_head = d->tx_n = 0;
+    d->plus = 0;
+    d->rate = 0;
+    d->state = DIALOUT_CONNECTING;
+    d->st_n = 0;
+    d->deadline = MS((uint32_t)d->s[S_CARRIER] * 1000u);
+}
+
+/* back on hook, with a result (or none: -1) */
+static void idle(dialout_t *d, int code)
+{
+    d->in_call = 0;
+    d->hook = 0;
+    d->state = DIALOUT_IDLE;
+    d->at = 0; d->cmd_n = 0;
+    d->rings = 0;
+    if (code >= 0) result(d, code);
+    d->silent = 0; d->gave_up = 0;      /* host_gone's silence and a give-up last for that call only */
+}
+
+static void hang_up(dialout_t *d)
+{
+    if (d->in_call) {
+        dce_hangup(&d->dce);
+        d->state = DIALOUT_HANGUP;
+        d->st_n = 0;
+    } else {
+        idle(d, -1);
+    }
+}
+
+/* ---- commands ---- */
+
+static int number(const char **p)
+{
+    int v = 0, any = 0;
+    while (**p >= '0' && **p <= '9') { v = v * 10 + (**p - '0'); if (v > 255) v = 255; (*p)++; any = 1; }
+    return any ? v : 0;
+}
+
+static void dial(dialout_t *d, const char *p)
+{
+    size_t n = 0;
+    for (; *p && n < DIALOUT_NUM_MAX; p++) {
+        char c = *p >= 'a' && *p <= 'z' ? (char)(*p - 32) : *p;
+        if ((c >= '0' && c <= '9') || c == '*' || c == '#' || (c >= 'A' && c <= 'D') || c == ',' || c == 'W')
+            d->num[n++] = c;
+        /* T, P, R, spaces, dashes, brackets, ';' ... : nothing to send */
+    }
+    d->num[n] = 0;
+    d->ni = 0;
+    d->hook = 1;
+    d->state = DIALOUT_DIALTONE;
+    d->st_n = 0; d->heard_ms = 0; d->pow = 0; d->pow_n = 0;
+    logm(d, "dial-out: dialling \"%s\"", d->num);
+}
+
+/* one command line, without its "AT" */
+static void command(dialout_t *d, const char *line)
+{
+    const char *p = line;
+    char b[64];
+
+    while (*p) {
+        char c = *p >= 'a' && *p <= 'z' ? (char)(*p - 32) : *p;
+        int v;
+        p++;
+        switch (c) {
+        case ' ': break;
+        case 'A':
+            if (d->in_call) { result(d, R_ERROR); return; }
+            d->hook = 1;
+            start_call(d, 1);
+            logm(d, "dial-out: answering");
+            return;
+        case 'D':
+            if (d->in_call) { result(d, R_ERROR); return; }
+            dial(d, p);
+            return;
+        case 'E': d->echo = number(&p) != 0; break;
+        case 'Q': d->quiet = number(&p) != 0; break;
+        case 'V': d->verbose = number(&p) != 0; break;
+        case 'H':
+            (void)number(&p);
+            if (d->in_call) { hang_up(d); return; }         /* OK once the call has ended */
+            break;
+        case 'O':
+            (void)number(&p);
+            if (d->state != DIALOUT_ONLINE_CMD) { result(d, R_ERROR); return; }
+            d->state = DIALOUT_ONLINE;
+            d->plus = 0; d->idle_n = 0;
+            result(d, R_CONNECT);
+            return;
+        case 'Z':
+            (void)number(&p);
+            if (d->in_call) { result(d, R_ERROR); return; }
+            defaults(d);
+            break;
+        case 'I':
+            v = number(&p);
+            snprintf(b, sizeof b, "\r\n%s\r\n", v == 0 ? "v90d" : "v90d dial-out modem, HT813 FXO");
+            if (d->verbose) outs(d, b);
+            break;
+        case 'L': case 'M': case 'X': case 'B': case 'N': case 'W': case 'Y': case 'P': case 'T':
+            (void)number(&p);
+            break;
+        case 'S': {
+            int r = number(&p);
+            if (r >= (int)sizeof d->s) { result(d, R_ERROR); return; }
+            if (*p == '=') { p++; d->s[r] = (uint8_t)number(&p); }
+            else if (*p == '?') { p++; snprintf(b, sizeof b, "\r\n%03d\r\n", d->s[r]); outs(d, b); }
+            else { result(d, R_ERROR); return; }
+            break;
+        }
+        case '&': {
+            char e = *p >= 'a' && *p <= 'z' ? (char)(*p - 32) : *p;
+            if (!e) { result(d, R_ERROR); return; }
+            p++;
+            v = number(&p);
+            if (e == 'F') { if (d->in_call) { result(d, R_ERROR); return; } defaults(d); }
+            else if (e == 'D') d->dtr_mode = v;
+            break;
+        }
+        case '\\': case '%':
+            if (*p) p++;
+            (void)number(&p);
+            break;
+        case '+':                   /* extended commands: taken, not done */
+            result(d, R_OK);
+            return;
+        default:
+            result(d, R_ERROR);
+            return;
+        }
+    }
+    result(d, R_OK);
+}
+
+static void command_octet(dialout_t *d, uint8_t c)
+{
+    char u = c >= 'a' && c <= 'z' ? (char)(c - 32) : (char)c;
+
+    if (d->echo) out(d, (const char *)&c, 1);
+    if (d->at < 2) {
+        if (u == 'A') d->at = 1;
+        else if (d->at == 1 && u == 'T') { d->at = 2; d->cmd_n = 0; }
+        else if (d->at == 1 && u == '/') {
+            d->at = 0;
+            if (d->echo) outs(d, "\r");
+            command(d, d->last);
+        }
+        else d->at = 0;
+        return;
+    }
+    if (c == d->s[S_CR]) {
+        d->cmd[d->cmd_n] = 0;
+        memcpy(d->last, d->cmd, d->cmd_n + 1);
+        d->at = 0;
+        if (d->echo) outs(d, "\n");
+        command(d, d->cmd);
+        return;
+    }
+    if (c == d->s[S_BS] || c == 127) { if (d->cmd_n) d->cmd_n--; return; }
+    if (c == d->s[S_LF] || c == 0) return;
+    if (d->cmd_n >= DIALOUT_CMD_MAX) { d->at = 0; result(d, R_ERROR); return; }
+    d->cmd[d->cmd_n++] = (char)c;
+}
+
+size_t dialout_room(const dialout_t *d)
+{
+    return d->state == DIALOUT_ONLINE ? DIALOUT_TXQ - d->tx_n : DIALOUT_CMD_MAX;
+}
+
+size_t dialout_host(dialout_t *d, const uint8_t *in, size_t n)
+{
+    size_t i;
+    for (i = 0; i < n; i++) {
+        uint8_t c = in[i];
+        switch (d->state) {
+        case DIALOUT_ONLINE: {
+            uint32_t guard = (uint32_t)d->s[S_GUARD] * (FS / 50);
+            if (d->tx_n >= DIALOUT_TXQ) return i;
+            if (c == d->s[S_ESC] && d->s[S_ESC] < 128 &&
+                ((d->plus == 0 && d->idle_n >= guard) || (d->plus > 0 && d->plus < 3))) {
+                if (++d->plus == 3) d->plus_n = 0;
+            } else {
+                d->plus = 0;
+            }
+            d->idle_n = 0;
+            d->txq[(d->tx_head + d->tx_n++) % DIALOUT_TXQ] = c;
+            break;
+        }
+        case DIALOUT_DIALTONE: case DIALOUT_DIALING: case DIALOUT_CONNECTING:
+            /* a key while the call is being made gives up on it */
+            logm(d, "dial-out: given up by the host");
+            if (d->in_call) { hang_up(d); d->gave_up = 1; }         /* NO CARRIER once it has ended */
+            else idle(d, R_NOCARRIER);
+            return i + 1;
+        case DIALOUT_HANGUP:
+            break;                  /* until the call has ended */
+        default:
+            command_octet(d, c);
+            if (d->state != DIALOUT_IDLE && d->state != DIALOUT_ONLINE_CMD) return i + 1;
+        }
+    }
+    return n;
+}
+
+void dialout_dtr(dialout_t *d, int on)
+{
+    if (on || d->dtr_mode == 0) return;
+    if (d->state == DIALOUT_ONLINE && d->dtr_mode == 1) { d->state = DIALOUT_ONLINE_CMD; result(d, R_OK); return; }
+    if (d->state != DIALOUT_IDLE && d->state != DIALOUT_HANGUP) {
+        logm(d, "dial-out: the host dropped DTR");
+        hang_up(d);
+    }
+}
+
+void dialout_host_gone(dialout_t *d)
+{
+    if (d->in_call) {
+        dce_hangup(&d->dce);
+        d->state = DIALOUT_HANGUP;
+        d->st_n = 0;
+        d->silent = 1;              /* nobody to tell */
+    } else {
+        idle(d, -1);
+    }
+    d->at = 0; d->cmd_n = 0;
+}
+
+int dialout_dcd(const dialout_t *d) { return d->state == DIALOUT_ONLINE || d->state == DIALOUT_ONLINE_CMD; }
+int dialout_ri(const dialout_t *d) { return d->ring_was; }
+
+/* ---- the line ---- */
+
+static int16_t tone(dialout_t *d)
+{
+    int32_t v = 0;
+    /* 2^32 / 8000 = 536870.912; the low group a little quieter (twist) */
+    if (d->f1) { d->ph1 += (uint32_t)d->f1 * 536871u; v += (int32_t)sintab[d->ph1 >> 22] * 6000 >> 15; }
+    if (d->f2) { d->ph2 += (uint32_t)d->f2 * 536871u; v += (int32_t)sintab[d->ph2 >> 22] * 7500 >> 15; }
+    return (int16_t)v;
+}
+
+static void dtmf_of(char c, int *f1, int *f2)
+{
+    static const char keys[] = "123A456B789C*0#D";
+    static const int row[4] = { 697, 770, 852, 941 }, col[4] = { 1209, 1336, 1477, 1633 };
+    const char *k = strchr(keys, c);
+    if (!k || !c) { *f1 = *f2 = 0; return; }
+    *f1 = row[(k - keys) / 4]; *f2 = col[(k - keys) % 4];
+}
+
+/* the dial tone heard: power over 10 ms blocks, how long it has run */
+static void listen(dialout_t *d, int16_t rx)
+{
+    d->pow += (int32_t)rx * rx;
+    if (++d->pow_n < BLOCK) return;
+    if (d->pow / BLOCK >= DIALTONE_POW) d->heard_ms += 10; else d->heard_ms = 0;
+    d->pow = 0; d->pow_n = 0;
+}
+
+static void next_digit(dialout_t *d)
+{
+    char c;
+    d->f1 = d->f2 = 0;
+    d->st_n = 0;
+    if (d->ni >= strlen(d->num)) { start_call(d, 0); return; }
+    c = d->num[d->ni++];
+    if (c == ',') { d->step = 2; return; }
+    if (c == 'W') { d->step = 3; d->heard_ms = 0; return; }
+    dtmf_of(c, &d->f1, &d->f2);
+    d->step = 0;
+}
+
+static void ringing(dialout_t *d, int line)
+{
+    int r = (line & DIALOUT_LINE_RINGING) != 0;
+    if (r && !d->ring_was && d->state == DIALOUT_IDLE) {
+        d->rings++;
+        d->s[S_RINGCNT] = (uint8_t)(d->rings > 255 ? 255 : d->rings);
+        result(d, R_RING);
+        if (d->s[S_RINGS] && d->rings >= d->s[S_RINGS]) {
+            d->hook = 1;
+            start_call(d, 1);
+            logm(d, "dial-out: answering after %d rings", d->rings);
+        }
+    }
+    if (r) d->ring_quiet = 0;
+    else if (d->ring_quiet < RING_RESET && ++d->ring_quiet == RING_RESET) d->rings = 0;
+    d->ring_was = r;
+}
+
+static void call_block(dialout_t *d)
+{
+    dce_get_status(&d->dce, &d->ds);
+    if (d->state == DIALOUT_CONNECTING && d->ds.state >= DCE_ONLINE && d->ds.state < DCE_CLOSING) {
+        d->rate = d->ds.rx_bitrate > 0 ? d->ds.rx_bitrate : d->ds.bitrate;
+        d->state = DIALOUT_ONLINE;
+        d->idle_n = 0;
+        result(d, R_CONNECT);
+        logm(d, "dial-out: connected, modulation %d, %d / %d bit/s (from / to the far end), SNR %d.%d dB%s",
+             d->ds.modulation, d->ds.rx_bitrate, d->ds.bitrate, d->ds.snr_db10 / 10, d->ds.snr_db10 % 10,
+             d->ds.error_control ? (d->ds.comp_tx || d->ds.comp_rx ? ", V.42 with compression" : ", V.42") : ", no error control");
+    }
+    if (d->state == DIALOUT_CONNECTING && d->st_n >= d->deadline) {
+        logm(d, "dial-out: no carrier after %d s", d->s[S_CARRIER]);
+        dce_hangup(&d->dce);
+        d->state = DIALOUT_HANGUP; d->st_n = 0; d->gave_up = 1;
+    }
+    if (d->state == DIALOUT_ONLINE || d->state == DIALOUT_ONLINE_CMD) {
+        /* the host's octets towards the line, as the call takes them */
+        while (d->tx_n) {
+            size_t run = DIALOUT_TXQ - d->tx_head, k;
+            if (run > d->tx_n) run = d->tx_n;
+            k = dce_raw_write(&d->dce, d->txq + d->tx_head, run);
+            if (!k) break;
+            d->tx_head = (d->tx_head + k) % DIALOUT_TXQ;
+            d->tx_n -= k;
+        }
+    }
+}
+
+static void call_ended(dialout_t *d)
+{
+    dce_get_status(&d->dce, &d->ds);
+    logm(d, "dial-out: call ended (%s) after %u ms: state %d, modulation %d, %d / %d bit/s, SNR %d.%d dB, "
+         "V.42 state %d reason %d, LAPM I frames %lu / %lu, bad frames %lu",
+         dce_end_name(d->ds.end_reason), (unsigned)d->ds.call_ms, d->ds.state, d->ds.modulation,
+         d->ds.rx_bitrate, d->ds.bitrate, d->ds.snr_db10 / 10, d->ds.snr_db10 % 10,
+         d->ds.v42_state, d->ds.v42_reason, d->ds.lapm_rx_i, d->ds.lapm_tx_i, d->ds.lapm_rx_bad);
+    /* after ATH (or DTR): OK; otherwise the carrier went, or never came */
+    idle(d, d->state == DIALOUT_HANGUP && !d->gave_up ? R_OK : R_NOCARRIER);
+}
+
+uint8_t dialout_tick(dialout_t *d, int line, int16_t rx)
+{
+    int16_t lin = 0;
+    uint8_t tx;
+
+    d->st_n++;
+    if (d->idle_n < 0x7FFFFFFF) d->idle_n++;
+    ringing(d, line);
+
+    if (d->in_call) {
+        if (!dce_tick_lin(&d->dce, rx, &tx)) { call_ended(d); return v90m_g711_encode(d->base.alaw, 0); }
+        if (d->plus == 3 && d->state == DIALOUT_ONLINE && ++d->plus_n >= (uint32_t)d->s[S_GUARD] * (FS / 50)) {
+            d->plus = 0;
+            d->state = DIALOUT_ONLINE_CMD;
+            d->at = 0; d->cmd_n = 0;
+            result(d, R_OK);
+        }
+        if (d->st_n % BLOCK == 0) call_block(d);
+        /* an orderly end that takes too long is cut; the call object is left */
+        if (d->state == DIALOUT_HANGUP && d->st_n >= HANGUP_MAX) call_ended(d);
+        return tx;
+    }
+
+    switch (d->state) {
+    case DIALOUT_DIALTONE:
+        listen(d, rx);
+        if (d->st_n >= MS(1000) && !(line & DIALOUT_LINE_PRESENT)) {
+            logm(d, "dial-out: no line (no loop current)");
+            idle(d, R_NODIALTONE);
+        } else if (d->heard_ms >= DIALTONE_MS) {
+            d->state = DIALOUT_DIALING;
+            next_digit(d);
+        } else if (d->st_n >= MS(DIALTONE_MAX_MS)) {
+            logm(d, "dial-out: no dial tone");
+            idle(d, R_NODIALTONE);
+        }
+        break;
+    case DIALOUT_DIALING:
+        switch (d->step) {
+        case 0: lin = tone(d); if (d->st_n >= DTMF_ON) { d->f1 = d->f2 = 0; d->step = 1; d->st_n = 0; } break;
+        case 1: if (d->st_n >= DTMF_OFF) next_digit(d); break;
+        case 2: if (d->st_n >= MS((uint32_t)d->s[S_COMMA] * 1000u)) next_digit(d); break;
+        case 3:
+            listen(d, rx);
+            if (d->heard_ms >= DIALTONE_MS) next_digit(d);
+            else if (d->st_n >= MS(DIALTONE_MAX_MS)) idle(d, R_NODIALTONE);
+            break;
+        }
+        break;
+    default:
+        break;
+    }
+    return v90m_g711_encode(d->base.alaw, lin);
+}

@@ -25,7 +25,7 @@ stock as before.
 | HT801 | V1.1C | `9610003611C` | DVF99 (same device tree) | 1 | 1 × Si3217x (factory data) | **Accepted by the loader, untested** |
 | HT801 | V1.1A | `9610003611A` | DSPG DVF9918 (measured) | 1 | 1 × Si3217x (measured) | **Runs v90d from flash** (loader, network with IPv6, web, one FXS port; no dial-up call through it yet) |
 | HT801 | V2.x | not yet known | DVF9918 (expected) | 1 | 1 × Si3217x (expected) | **Expected, untested** |
-| HT813 | not yet known | `9610006311A` | DVF99 (measured) | 1 (and 1 FXO, not driven) | 1 × Si3217x rev C (measured) | **Runs v90d from flash, bring-up** (loader, network on the WAN and LAN ports, web, the FXS port answers a modem; FXO driven, no modem on it yet; see below) |
+| HT813 | not yet known | `9610006311A` | DVF99 (measured) | 1 (and 1 FXO, not driven) | 1 × Si3217x rev C (measured) | **Runs v90d from flash, bring-up** (loader, network on the WAN and LAN ports, web, the FXS port answers a modem; the FXO is a dial-out modem on TCP port 2217; see below) |
 | HT802V2 | V2.0A | `9610009420A` | Rockchip RK3308H | 2 | Si32283 ProSLIC | **Rockchip; under investigation** |
 | Obihai OBi200 | 1.4 | (none) | Marvell FFxAV (88E7251 family), ARM926 | 1 | 1 × Si3226x (channel 0 wired) | **Tested** |
 | Obihai OBi202 | not yet seen | (none) | the same platform (expected) | 2 | 1 × Si3226x, both channels (expected) | **Not yet: needs work** |
@@ -111,14 +111,19 @@ the stock upload of `v90d-ht813fw.bin` renamed to `ht813fw.bin`:
   in the GPL tree; the same control octets as the ProSLIC. fw/rcS gives it
   port 2's place as `/dev/v90fxo` on an HT813 (fw/drv/daa.c, 16-bit linear
   PCM in slot 1). With LINE cabled to the box's own PHONE jack it goes off
-  hook, and digits dialled through it reach v90d's answering side. Nothing
-  runs a modem on it yet.
+  hook, and digits dialled through it reach v90d's answering side.
 - The FXO's line profile is 600 ohm with the stock firmware's matching
   hybrid (`DAA_FXS600`, fw/drv/daa.h), for a LINE jack cabled to an FXS
   port: against the box's own FXS the UK complex impedance left an echo
   only 10.9 dB down; 600 ohm gave 33.9 dB, with the hybrid 40.3 dB. The
   country profiles (UK, USA, TBR21) are there for a real exchange line but
   not selectable yet.
+- The FXO is a dial-out modem (srv/dialout.c, srv/dialsvc.c): a host on the
+  LAN connects to TCP port 2217, telnet with the Com Port Control Option
+  (RFC 2217, srv/rfc2217.c), and gets a Hayes AT command set; ATD dials,
+  libv90modem's calling modem connects (V.34, V.32bis, V.22bis, V.22, V.21
+  so far), V.42 and compression as negotiated, then data. Against the
+  box's own FXS: V.34 at 21600 / 28800 bit/s, 30 dB SNR.
 
 ## The Obihai OBi200
 
