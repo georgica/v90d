@@ -25,7 +25,7 @@ stock as before.
 | HT801 | V1.1C | `9610003611C` | DVF99 (same device tree) | 1 | 1 × Si3217x (factory data) | **Accepted by the loader, untested** |
 | HT801 | V1.1A | `9610003611A` | DSPG DVF9918 (measured) | 1 | 1 × Si3217x (measured) | **Runs v90d from flash** (loader, network with IPv6, web, one FXS port; no dial-up call through it yet) |
 | HT801 | V2.x | not yet known | DVF9918 (expected) | 1 | 1 × Si3217x (expected) | **Expected, untested** |
-| HT813 | not yet known | `9610006311A` | DVF99 (measured) | 1 (and 1 FXO, not driven) | 1 × Si3217x rev C (measured) | **Runs v90d from flash, bring-up** (loader, network on the WAN and LAN ports, web, the FXS port answers a modem; the FXO is a dial-out modem on TCP port 2217; see below) |
+| HT813 | not yet known | `9610006311A` | DVF99 (measured) | 1 (and 1 FXO) | 1 × Si3217x rev C (measured) | **Runs v90d from flash, bring-up** (loader, network on the WAN and LAN ports, web, the FXS port answers a modem; the FXO is a dial-out modem on TCP port 2217; see below) |
 | HT802V2 | V2.0A | `9610009420A` | Rockchip RK3308H | 2 | Si32283 ProSLIC | **Rockchip; under investigation** |
 | Obihai OBi200 | 1.4 | (none) | Marvell FFxAV (88E7251 family), ARM926 | 1 | 1 × Si3226x (channel 0 wired) | **Tested** |
 | Obihai OBi202 | not yet seen | (none) | the same platform (expected) | 2 | 1 × Si3226x, both channels (expected) | **Not yet: needs work** |
@@ -121,19 +121,36 @@ the stock upload of `v90d-ht813fw.bin` renamed to `ht813fw.bin`:
 - The FXO is a dial-out modem (srv/dialout.c, srv/dialsvc.c): a host on the
   LAN connects to TCP port 2217, telnet with the Com Port Control Option
   (RFC 2217, srv/rfc2217.c), and gets a Hayes AT command set; ATD dials,
-  libv90modem's calling modem connects (V.34, V.32bis, V.22bis, V.22, V.21
-  so far), V.42 and compression as negotiated, then data. Against the
-  box's own FXS: V.34 at 21600 / 28800 bit/s, 30 dB SNR.
-- V.90 dialling (AT+MS=V90) does not connect yet: against the box's own FXS
-  both modems agree on V.90 and reach Phase 4, then the calling modem
-  finds no PCM constellation that fits the noise it measured in training
-  and clears down (no fallback to V.34). Recording both ends of a call
-  shows the PCM path as clean as an analogue path goes: the server's
-  samples arrive 4.6 dB down, flat to 3.4 kHz, polarity reversed, 40-47 dB
-  SNR, no slips; negating them (srv -g) did not help. So the default is
-  AT+MS=V34. One V.34 call in several was ended by v90d's answering side
-  seeing an on-hook while the FXO stayed off hook (a dip in loop current
-  of 30 ms or more?): not understood yet.
+  libv90modem's calling modem connects (V.90, V.34, V.32bis, V.22bis,
+  V.22, V.21), V.42 and compression as negotiated, then data. How to use
+  it: README.md, "The dial-out modem (HT813)".
+- Against v90d's answerer on an HT801 over the analogue line (the HT813's
+  LINE jack cabled to the HT801's phone jack, no SIP in between): V.34 at
+  28800 both ways, 37.3 dB SNR; V.90 at 37333 to 41333 bit/s down and
+  26400 to 28800 up, 44 to 49 dB SNR (PROGRESS.md). Three things it took:
+  - the calling modem's echo canceller placed where the FXO's echo is: it
+    comes back 294..295 samples late, 264 of them the driver's own path
+    (v90line's `echo_delay`, which the dial-out reads); at 0 the receiver
+    stopped near 30 dB (needs libv90modem 0.7.8);
+  - the line interface's DC offset taken out of what it hears
+    (`dialout_dcblock`, a one-pole blocker at 0.6 Hz): the Si3050 adds a
+    steady offset after its own high-pass filter, about -20 units at its
+    200 Hz setting, and the V.90 receiver's equaliser turns it into a
+    constant slicer error (83 % of its error power; V.90 had stopped at
+    30666 down). In the daemon, not the library: in back-to-back calls the
+    digital modem's own signal carries DC;
+  - the Si3050's 200 Hz FIR high-pass (its default). The 5 Hz setting
+    fails V.90 every time (the channel's low-frequency tail is longer
+    than the receiver's 16 ms span), and its IIR filter is no better.
+- The default stays `AT+MS=V34`: when V.90 cannot fit a PCM constellation
+  the calling modem clears down instead of falling back to V.34, so on an
+  unknown line V.34 is the one that connects. `AT+MS=V90` offers it.
+- Not done yet: busy and ringback detection (the result codes BUSY and
+  NO ANSWER are never given; a busy line ends in NO CARRIER after S7),
+  dial tone is told by its power alone, a plain TCP client without
+  telnet gets the telnet negotiation, the line profile is fixed at
+  600 ohm, and only the HT801's FXS has been dialled, not a real
+  exchange line.
 
 ## The Obihai OBi200
 

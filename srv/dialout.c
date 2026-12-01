@@ -73,10 +73,10 @@ static void defaults(dialout_t *d)
     d->s[S_ESC] = '+'; d->s[S_CR] = 13; d->s[S_LF] = 10; d->s[S_BS] = 8;
     d->s[6] = 2; d->s[S_CARRIER] = 50; d->s[S_COMMA] = 2; d->s[10] = 14; d->s[S_GUARD] = 50;
     d->echo = 1; d->verbose = 1; d->quiet = 0; d->dtr_mode = 2;
-    /* V.34 and below: against the box's own FXS the calling V.90 modem
-     * finds no PCM constellation that fits the noise it measures and
-     * clears the call down rather than falling back (BOARDS.md); AT+MS=V90
-     * offers it */
+    /* V.34 and below: a calling V.90 modem that finds no PCM
+     * constellation to fit the line clears the call down rather than
+     * falling back to V.34 (BOARDS.md), so on an unknown line V.34 is the
+     * one that connects; AT+MS=V90 offers it */
     d->mods = MS_V34;
 }
 

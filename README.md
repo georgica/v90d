@@ -275,6 +275,40 @@ directory shows names and numbers. Off by default: a PPP program that waits
 for the box to speak first needs it off. The menu is shared with
 Netstalgia's own dial-in (`term/`).
 
+## The dial-out modem (HT813)
+
+The HT813 has a LINE (FXO) jack as well as its phone jack. There, v90d is
+also a modem for a computer on the LAN to dial out with: the computer
+connects to TCP port 2217 on the box's LAN address and finds a Hayes
+modem. The port speaks telnet with the Com Port Control Option (RFC 2217),
+so it can be a serial port on the computer:
+
+    telnet 192.168.1.2 2217                     # type AT commands
+
+and pyserial's `rfc2217://192.168.1.2:2217` URL, or a virtual COM port
+driver that speaks RFC 2217, sees DTR and DCD too (a raw TCP client does
+not work yet: it gets the telnet negotiation, and telnet doubles every
+0xFF octet): DTR off hangs up
+(`&D2`, the default), DCD is on during a call, RI while the line rings.
+One computer at a time (another is told the modem is busy). The port is
+only on the LAN interface: a dial-up caller of the box cannot reach it.
+
+The commands:
+
+| command | |
+|---|---|
+| `ATD<number>` | dial: waits for dial tone (`NO DIALTONE`), DTMF; `,` pauses S8 seconds, `W` waits for dial tone again |
+| `ATA` | answer a ringing line (`RING` is shown; `ATS0=n` answers after n rings) |
+| `ATH` | hang up |
+| `+++` | back to commands during a call, with S12 of silence either side; `ATO` goes back to it |
+| `AT+MS=V90` | the modulations offered: `V90`, `V34` (the default), `V32B`, `V22B`, `V22`, `V21`, each with those below it; `AT+MS?` shows it |
+| `ATE`, `ATV`, `ATQ`, `ATZ`, `AT&F`, `AT&D`, `ATI`, `A/` | as on any Hayes modem |
+| `ATSn=v`, `ATSn?` | S0 rings to answer, S7 seconds to connect (50), S8 the comma (2), S12 the guard time |
+
+V.42 and V.42bis are used when the far end has them, and `CONNECT` gives
+the rate. Results so far are in [BOARDS.md](BOARDS.md) (the HT813): V.90
+at about 40 000 bit/s down when dialling v90d on another box.
+
 ## What it is made of
 
 Linux, busybox and a C library are used as they are. Everything else in the

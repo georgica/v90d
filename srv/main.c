@@ -667,11 +667,11 @@ int main(int argc, char **argv)
         case 'R': rx_formats = optarg; if (strlen(optarg) > PORTS || strspn(optarg, "lc") != strlen(optarg)) usage(); break;
         case 'P': max_tx_code = atoi(optarg); if (max_tx_code < 1 || max_tx_code > 31) usage(); break;
         case 'w': cap_path = optarg; break;
-        case 'W': cap_path = optarg; cap_port = 1; break;
+        case 'W': cap_path = optarg; cap_port = 1; break;    /* the same for port 2 */   /* bring-up: record port 1's line while off hook */
         case 'x': fxo_path = optarg; break;          /* the FXO line of the dial-out modem (dialsvc.h) */
-        case 'j': dialsvc_capture(optarg); break;
-        case 'g': dialsvc_invert(1); break;          /* the FXO line's polarity is reversed */    /* bring-up: record the dial-out modem's next call */
-        case 'k': fxo_port = atoi(optarg); if (fxo_port < 1 || fxo_port > 65535) usage(); break;   /* its TCP port */    /* the same for port 2 */   /* bring-up: record port 1's line while off hook */
+        case 'j': dialsvc_capture(optarg); break;    /* bring-up: record the dial-out modem's next call */
+        case 'g': dialsvc_invert(1); break;          /* the FXO line's polarity is reversed */
+        case 'k': fxo_port = atoi(optarg); if (fxo_port < 1 || fxo_port > 65535) usage(); break;   /* its TCP port */
         default: usage();
         }
     }
