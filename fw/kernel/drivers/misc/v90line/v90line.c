@@ -997,6 +997,19 @@ static ssize_t stats2_show(struct device *dev, struct device_attribute *attr, ch
 }
 static DEVICE_ATTR_RO(stats2);
 
+/* Samples from a codeword written to a port until the line's sample of the
+ * moment it went out is read back: the pump's latency and the TDM FIFOs
+ * (their two levels add up to PREFILL). The same for every port, fixed by
+ * design; no echo can come back sooner. The codec's own delay and the
+ * line's come on top (some 30 samples on the HT813's Si3050). For a
+ * modem's echo canceller: srv/dialsvc.c reads it through
+ * /sys/class/misc/v90fxo/device. */
+static ssize_t echo_delay_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	return sysfs_emit(buf, "%d\n", LATENCY + PREFILL);
+}
+static DEVICE_ATTR_RO(echo_delay);
+
 /* The HT813's relay between the phone jack and the LINE jack (its stock
  * device tree's relay-gpio, RL1_CTRL). At rest, with its pin not driven, it
  * joins the two jacks, so the phone jack does not reach the SLIC; the stock
@@ -1194,7 +1207,8 @@ static DEVICE_ATTR_ADMIN_RW(fxo);
 
 static struct attribute *line_attrs[] = {
 	&dev_attr_stats.attr, &dev_attr_stats2.attr, &dev_attr_slic.attr, &dev_attr_slic2.attr,
-	&dev_attr_relay.attr, &dev_attr_spi.attr, &dev_attr_fxo_reset.attr, &dev_attr_fxo.attr, NULL
+	&dev_attr_relay.attr, &dev_attr_spi.attr, &dev_attr_fxo_reset.attr, &dev_attr_fxo.attr,
+	&dev_attr_echo_delay.attr, NULL
 };
 ATTRIBUTE_GROUPS(line);
 
