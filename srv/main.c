@@ -590,7 +590,7 @@ static void usage(void)
 {
     fprintf(stderr, "usage: v90d [-c FILE] -l LINE [-l LINE2] [-d N] [-i LAN-IF] [-t TUN] [-A GATEWAY] [-D FETCH-COMMAND] [-G REPORT-PROGRAM] [-E LEASE-COMMAND] [-v]\n       v90d [-c FILE] -p\n"
                     "bench: [-R l|c per port, e.g. lc] [-P 1..31: maximum downstream power code] [-w|-W FILE: record port 1|2]\n"
-                    "dial-out: [-x FXO device, e.g. /dev/v90fxo] [-k TCP port, default 2217] [-j FILE: record its next call]\n"
+                    "dial-out: [-x FXO device, e.g. /dev/v90fxo] [-k TCP port, default 2217] [-j FILE: record its next call] [-g: its polarity is reversed]\n"
                     "       [-o: the box calls a modem that goes off hook (told ATA): V.34, V.32bis, V.22bis, V.22, V.21]\n");
     exit(2);
 }
@@ -617,7 +617,7 @@ int main(int argc, char **argv)
     /* tests: the loop's millisecond clock may start anywhere, so that its
      * wrap at 2^32 can be crossed in a test run */
     { const char *c0 = getenv("V90D_CLOCK0"); if (c0) now_ms = (uint32_t)strtoul(c0, NULL, 0); }
-    while ((opt = getopt(argc, argv, "c:l:d:i:t:vpow:W:L:A:N:R:P:D:G:E:O:V:M:S:XB:b:J:T:u:U:Y:F:f:K:z:Z:Q:x:k:j:")) != -1) {
+    while ((opt = getopt(argc, argv, "c:l:d:i:t:vpow:W:L:A:N:R:P:D:G:E:O:V:M:S:XB:b:J:T:u:U:Y:F:f:K:z:Z:Q:x:k:j:g")) != -1) {
         switch (opt) {
         case 'c': cfg_path = optarg; break;
         case 'l': if (n_ports >= PORTS) usage(); line_spec[n_ports++] = optarg; break;
@@ -669,7 +669,8 @@ int main(int argc, char **argv)
         case 'w': cap_path = optarg; break;
         case 'W': cap_path = optarg; cap_port = 1; break;
         case 'x': fxo_path = optarg; break;          /* the FXO line of the dial-out modem (dialsvc.h) */
-        case 'j': dialsvc_capture(optarg); break;    /* bring-up: record the dial-out modem's next call */
+        case 'j': dialsvc_capture(optarg); break;
+        case 'g': dialsvc_invert(1); break;          /* the FXO line's polarity is reversed */    /* bring-up: record the dial-out modem's next call */
         case 'k': fxo_port = atoi(optarg); if (fxo_port < 1 || fxo_port > 65535) usage(); break;   /* its TCP port */    /* the same for port 2 */   /* bring-up: record port 1's line while off hook */
         default: usage();
         }
@@ -728,11 +729,11 @@ int main(int argc, char **argv)
     }
     n_fds = n_ports;
     if (fxo_path) {
-        /* the dial-out modem: the calling side's modulations (dce.h) at
-         * the configuration's level; the FXO line is mu-law into linear */
+        /* the dial-out modem: the calling side's modulations at the
+         * configuration's level; the FXO line is mu-law into linear */
         dce_cfg_t dc;
         dce_cfg_default(&dc);
-        dc.modulations = V90M_MOD_V34 | V90M_MOD_V32BIS | V90M_MOD_V22 | V90M_MOD_V21;
+        dc.modulations = V90M_MOD_V92 | V90M_MOD_V90 | V90M_MOD_V34 | V90M_MOD_V32BIS | V90M_MOD_V22 | V90M_MOD_V21;   /* AT+MS chooses within these */
         dc.tx_level = srv_level_rms(live.tx_level);
         dc.rx_linear = 1;
         if (dialsvc_open(fxo_path, (uint16_t)fxo_port, &dc) == 0) {

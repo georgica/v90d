@@ -23,6 +23,9 @@ static uint8_t outq[OUTQ]; static size_t out_n;
 static int out_lost;
 static uint32_t listen_retry_ms;
 static const char *cap_path; static int cap_fd = -1; static long cap_n;
+static int invert;                  /* dialsvc_invert: the line's samples negated */
+
+void dialsvc_invert(int on) { invert = on != 0; }
 #define CAP_BLOCKS 6000             /* 60 s of a call: 1.4 MB */
 
 void dialsvc_capture(const char *path) { cap_path = path; }
@@ -123,8 +126,10 @@ void dialsvc_block(void)
         close(lfd); lfd = -1;
         return;
     }
-    for (i = 0; i < BLOCK; i++)
-        tx[i] = dialout_tick(&D, b[0], (int16_t)(b[1 + 2 * i] | b[2 + 2 * i] << 8));
+    for (i = 0; i < BLOCK; i++) {
+        int16_t s = (int16_t)(b[1 + 2 * i] | b[2 + 2 * i] << 8);
+        tx[i] = dialout_tick(&D, b[0], invert ? (int16_t)(s == -32768 ? 32767 : -s) : s);
+    }
     if (write(lfd, tx, BLOCK) != BLOCK) logf_(CFG_LOG_WARN, "dial-out: line write: %s", strerror(errno));
     capture(b, tx, D.hook);
     if (D.hook != hook_sent) {

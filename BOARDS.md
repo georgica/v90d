@@ -124,6 +124,16 @@ the stock upload of `v90d-ht813fw.bin` renamed to `ht813fw.bin`:
   libv90modem's calling modem connects (V.34, V.32bis, V.22bis, V.22, V.21
   so far), V.42 and compression as negotiated, then data. Against the
   box's own FXS: V.34 at 21600 / 28800 bit/s, 30 dB SNR.
+- V.90 dialling (AT+MS=V90) does not connect yet: against the box's own FXS
+  both modems agree on V.90 and reach Phase 4, then the calling modem
+  finds no PCM constellation that fits the noise it measured in training
+  and clears down (no fallback to V.34). Recording both ends of a call
+  shows the PCM path as clean as an analogue path goes: the server's
+  samples arrive 4.6 dB down, flat to 3.4 kHz, polarity reversed, 40-47 dB
+  SNR, no slips; negating them (srv -g) did not help. So the default is
+  AT+MS=V34. One V.34 call in several was ended by v90d's answering side
+  seeing an on-hook while the FXO stayed off hook (a dip in loop current
+  of 30 ms or more?): not understood yet.
 
 ## The Obihai OBi200
 

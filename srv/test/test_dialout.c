@@ -242,6 +242,21 @@ static void test_commands(void)
     host_n = 0; host[0] = 0;
     say("AT&FE0\rATI3\r");
     CHECK(strstr(host, "HT813") != NULL);
+    /* +MS: the modulation selection */
+    host_n = 0; host[0] = 0;
+    say("AT+MS?\r");
+    CHECK(strstr(host, "+MS: V34") != NULL);
+    host_n = 0; host[0] = 0;
+    say("AT+MS=v34\r");
+    CHECK(strstr(host, "OK") != NULL);
+    CHECK_EQ_I((int)D.mods, (int)(V90M_MOD_V34 | V90M_MOD_V32BIS | V90M_MOD_V22 | V90M_MOD_V21));
+    host_n = 0; host[0] = 0;
+    say("AT+MS=V34,1,300,33600\r");         /* V.250's other fields: taken */
+    CHECK(strstr(host, "OK") != NULL);
+    host_n = 0; host[0] = 0;
+    say("AT+MS=K56\r");
+    CHECK(strstr(host, "ERROR") != NULL);
+    say("AT+MS=V34\r");
     host_n = 0; host[0] = 0;
     say("ATO\r");                            /* no call to go back to */
     CHECK(strstr(host, "ERROR") != NULL);

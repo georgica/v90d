@@ -27,6 +27,11 @@ void dialsvc_block(void);
 /* every block: the TCP side */
 void dialsvc_poll(uint32_t now_ms);
 void dialsvc_stop(void);
+/* The line's polarity is reversed: negate what it gives. V.34 and below do
+ * not mind; V.90's downstream is the server's codewords, sign and all.
+ * Measured on the HT813 against its own FXS: the server's samples arrive
+ * negated (4.6 dB down, flat to 3.4 kHz, 40-47 dB SNR). */
+void dialsvc_invert(int on);
 /* bring-up: record the next call on the line into path (dialsvc.c, capture) */
 void dialsvc_capture(const char *path);
 

@@ -28,6 +28,18 @@
 #define HANGUP_MAX      MS(10000)   /* an orderly end that takes longer is cut */
 #define RING_RESET      MS(8000)    /* no ring this long: the count starts again */
 
+/* AT+MS: a modulation and those below it */
+#define MS_V21  (V90M_MOD_V21)
+#define MS_V22  (MS_V21 | V90M_MOD_V22)
+#define MS_V32  (MS_V22 | V90M_MOD_V32BIS)
+#define MS_V34  (MS_V32 | V90M_MOD_V34)
+#define MS_V90  (MS_V34 | V90M_MOD_V90)
+#define MS_V92  (MS_V90 | V90M_MOD_V92)
+static const struct { const char *name; unsigned mods; } MS[] = {
+    { "V92", MS_V92 }, { "V90", MS_V90 }, { "V34", MS_V34 }, { "V32B", MS_V32 }, { "V32", MS_V32 },
+    { "V22B", MS_V22 }, { "V22", MS_V22 }, { "V21", MS_V21 },
+};
+
 enum { R_OK = 0, R_CONNECT = 1, R_RING = 2, R_NOCARRIER = 3, R_ERROR = 4, R_NODIALTONE = 6, R_BUSY = 7, R_NOANSWER = 8 };
 static const char *const RTEXT[] = { "OK", "CONNECT", "RING", "NO CARRIER", "ERROR", "", "NO DIALTONE", "BUSY", "NO ANSWER" };
 
@@ -61,6 +73,11 @@ static void defaults(dialout_t *d)
     d->s[S_ESC] = '+'; d->s[S_CR] = 13; d->s[S_LF] = 10; d->s[S_BS] = 8;
     d->s[6] = 2; d->s[S_CARRIER] = 50; d->s[S_COMMA] = 2; d->s[10] = 14; d->s[S_GUARD] = 50;
     d->echo = 1; d->verbose = 1; d->quiet = 0; d->dtr_mode = 2;
+    /* V.34 and below: against the box's own FXS the calling V.90 modem
+     * finds no PCM constellation that fits the noise it measures and
+     * clears the call down rather than falling back (BOARDS.md); AT+MS=V90
+     * offers it */
+    d->mods = MS_V34;
 }
 
 void dialout_init(dialout_t *d, const dce_cfg_t *base, dialout_out_fn o, dialout_log_fn log, void *ctx)
@@ -82,6 +99,7 @@ static void start_call(dialout_t *d, int answer)
 {
     dce_cfg_t c = d->base;
     c.originate = !answer;
+    c.modulations &= d->mods | ~(unsigned)(MS_V92);    /* AT+MS caps the modulations; other bits stay */
     /* the line is analogue at our end: no PCM modulation answering on it */
     if (answer) c.modulations &= ~(unsigned)(V90M_MOD_V90 | V90M_MOD_V92 | V90M_MOD_X2 | V90M_MOD_K56);
     c.raw_rx = raw_rx;
@@ -219,9 +237,29 @@ static void command(dialout_t *d, const char *line)
             if (*p) p++;
             (void)number(&p);
             break;
-        case '+':                   /* extended commands: taken, not done */
+        case '+': {                 /* extended commands: +MS, the rest taken, not done */
+            char n[8]; size_t k = 0; unsigned i;
+            if ((p[0] == 'M' || p[0] == 'm') && (p[1] == 'S' || p[1] == 's')) {
+                p += 2;
+                if (*p == '?') {
+                    for (i = 0; i < sizeof MS / sizeof *MS && MS[i].mods != d->mods; i++) ;
+                    snprintf(b, sizeof b, "\r\n+MS: %s\r\n", i < sizeof MS / sizeof *MS ? MS[i].name : "?");
+                    outs(d, b);
+                    result(d, R_OK);
+                    return;
+                }
+                if (*p++ != '=') { result(d, R_ERROR); return; }
+                while (*p && *p != ',' && *p != ';' && k < sizeof n - 1) { n[k++] = *p >= 'a' && *p <= 'z' ? (char)(*p - 32) : *p; p++; }
+                n[k] = 0;
+                for (i = 0; i < sizeof MS / sizeof *MS && strcmp(MS[i].name, n) != 0; i++) ;
+                if (i == sizeof MS / sizeof *MS) { result(d, R_ERROR); return; }
+                d->mods = MS[i].mods;
+                while (*p && *p != ';') p++;    /* +MS's other fields: taken, not done */
+                if (*p == ';') { p++; break; }
+            }
             result(d, R_OK);
             return;
+        }
         default:
             result(d, R_ERROR);
             return;
@@ -394,8 +432,8 @@ static void call_block(dialout_t *d)
         d->state = DIALOUT_ONLINE;
         d->idle_n = 0;
         result(d, R_CONNECT);
-        logm(d, "dial-out: connected, modulation %d, %d / %d bit/s (from / to the far end), SNR %d.%d dB%s",
-             d->ds.modulation, d->ds.rx_bitrate, d->ds.bitrate, d->ds.snr_db10 / 10, d->ds.snr_db10 % 10,
+        logm(d, "dial-out: connected, modulation %s, %d / %d bit/s (from / to the far end), SNR %d.%d dB%s",
+             v90m_conn_name(d->ds.modulation), d->ds.rx_bitrate, d->ds.bitrate, d->ds.snr_db10 / 10, d->ds.snr_db10 % 10,
              d->ds.error_control ? (d->ds.comp_tx || d->ds.comp_rx ? ", V.42 with compression" : ", V.42") : ", no error control");
     }
     if (d->state == DIALOUT_CONNECTING && d->st_n >= d->deadline) {
@@ -418,6 +456,14 @@ static void call_block(dialout_t *d)
 
 static void call_ended(dialout_t *d)
 {
+    dce_neg_t ng;
+    unsigned i;
+    dce_get_neg(&d->dce, &ng);
+    logm(d, "dial-out: start-up: V.8 %s, furthest %s, chose %s, error %s", ng.used_v8 ? "yes" : "no",
+         ng.phase ? ng.phase : "-", ng.selected ? ng.selected : "-", ng.error ? ng.error : "-");
+    for (i = 0; i < ng.n_events && i < DCE_NEG_EVENTS; i++)
+        logm(d, "dial-out:   %5u ms %s, %s", (unsigned)ng.events[i].at_ms, ng.events[i].phase ? ng.events[i].phase : "-",
+             ng.events[i].selected ? ng.events[i].selected : "-");
     dce_get_status(&d->dce, &d->ds);
     logm(d, "dial-out: call ended (%s) after %u ms: state %d, modulation %d, %d / %d bit/s, SNR %d.%d dB, "
          "V.42 state %d reason %d, LAPM I frames %lu / %lu, bad frames %lu",

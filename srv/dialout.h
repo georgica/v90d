@@ -11,7 +11,10 @@
  * The commands are the common Hayes set: A, D (T and P both dial DTMF;
  * ',' pauses S8 seconds; W waits for dial tone; other letters ignored),
  * E, H, I, L, M, O, Q, S (Sn=v, Sn?), V, X, Z, &C, &D, &F, &K, &S, &W
- * (accepted), A/ (the last line again). "+++" with a guard time of S12
+ * (accepted), A/ (the last line again), +MS=V92|V90|V34|V32B|V22B|V21
+ * (V.250's modulation selection: that one and those below it, as far as
+ * the base configuration allows; +MS? tells; the default is V34: see
+ * dialout.c, defaults). "+++" with a guard time of S12
  * fiftieths of a second either side goes from data back to commands. With
  * &D2 (the default) the host dropping DTR hangs up; &D0 ignores it.
  *
@@ -69,6 +72,7 @@ typedef struct {
     int         at;             /* 0 nothing, 1 'A' seen, 2 "AT" (or "A/") */
     int         echo, verbose, quiet, dtr_mode;
     uint8_t     s[40];          /* S registers */
+    unsigned    mods;           /* AT+MS: the modulations offered, within base's (V90M_MOD_*) */
     /* dialling */
     char        num[DIALOUT_NUM_MAX + 1];
     size_t      ni;
