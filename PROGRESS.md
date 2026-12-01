@@ -3445,3 +3445,21 @@ data mode. The fixes from the review have not been run on a box.
 - Tests: srv (the line for each case: no report, data mode, a
   renegotiation of the caller's and of ours, a retrain's phase, NULL, a
   short buffer).
+
+## 0.14.4: libv90modem 0.7.7, V.34 calls that went out of step now retrain (2026-12-01)
+
+- **libv90modem 0.7.7** (from 0.7.5; additive, SONAME .so.0.7, no new API):
+  - 0.7.7: after a late packet or a clock jerk on the bearer (the HT802v2's
+    hourly SNTP step is one), the V.34 receiver could decode out of step
+    with the caller's data frames, 5 to 40 % of bits wrong for the rest of
+    the call and nothing noticing. It now finds that and retrains, with the
+    new cause V90M_CAUSE_RX_FRAMES. This is the V.34 calls v90d answers and
+    the V.34 upstream of V.90.
+  - 0.7.6: K56flex takes a client's type-1 MP (what a real Rockwell client
+    sends); V.8 takes a CJ that the caller's carrier cuts short (a real
+    Conexant HSFi), 3.7 s sooner to the end of V.8.
+- The retrain line of a call's log says the new cause: `a retrain begun by
+  us: out of step with the caller's data frames` (srv_retrain_whose, the
+  switch moved out of main.c).
+- Tests: srv test_retrain_whose (the caller's, too many receive errors, the
+  new cause, an unknown one).

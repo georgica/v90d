@@ -488,14 +488,7 @@ static void log_stops(int port)
         snprintf(since, sizeof since, ", %ld.%01ld s after PPP came up",
                  (long)k.since_ip_ms / 1000, (long)k.since_ip_ms % 1000 / 100);
     /* who began it, as libv90modem tells (v90m_get_restarts) */
-    switch (k.cause) {
-    case V90M_CAUSE_FAR:       whose = " begun by the caller"; break;
-    case V90M_CAUSE_OURS:      whose = " begun by us"; break;
-    case V90M_CAUSE_RX_ERRORS: whose = " begun by us: too many receive errors"; break;
-    case V90M_CAUSE_RX_LOST:   whose = " begun by us: the caller's signal lost"; break;
-    case V90M_CAUSE_HOST:      whose = " begun by us: asked by v90d"; break;
-    default:                   whose = ""; break;
-    }
+    whose = srv_retrain_whose(k.cause);
     logf_(CFG_LOG_INFO, "%s  data stopped %lu.%02lu s%s: %s%s, %d/%d -> %d/%d bit/s",
           who, (unsigned long)k.dur_ms / 1000, (unsigned long)k.dur_ms % 1000 / 10, since,
           k.retrain ? "a retrain" : "a rate renegotiation", whose,
