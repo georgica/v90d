@@ -10,15 +10,25 @@
 #include "dce.h"
 
 #define DIALSVC_PORT 2217           /* the TCP port, after the RFC (the bench shell is on 23) */
-/* (Measured on the HT813, LINE cabled to its own PHONE jack: the echo of
- * what we send comes back 289..307 samples later, most of it at 295, the
- * driver's buffering. Telling the calling modem so through echo_delay
- * broke its Phase 2 timing, which takes that delay as half each way: the
- * echo is made small at the Si3050 instead.) */
+/* Where the calling modem's echo canceller (12 ms long) starts: samples
+ * from a codeword handed to the line until its echo can come back
+ * (v90m_cfg.echo_delay). The line's driver says how long its own path is
+ * (v90line: its pump and TDM FIFOs, 264 samples; the attribute
+ * echo_delay of the device's parent, /sys/class/misc/<name>/device), and
+ * the canceller starts there: the codec's own delay and the line's come
+ * on top and fall inside it (the HT813's echo peaks at 294..295, its
+ * first 1 % at 291, its last 1 % past 362). Left at 0 the canceller never
+ * reached it and the receiver stopped near 30 dB SNR (V.34 19200 down,
+ * V.90 cleared down in Phase 4: no CP fitted); placed, V.34 runs at 28800
+ * both ways and V.90 connects. 0 when the driver does not say, and with
+ * libv90modem before 0.7.8, which cannot take a delay over 203 samples
+ * (its Phase 2 never sends the reversal it owes). */
+#define DIALSVC_LIB_TAKES_DELAY (V90M_VERSION_MAJOR > 0 || V90M_VERSION_MINOR > 7 || \
+                                 (V90M_VERSION_MINOR == 7 && V90M_VERSION_PATCH >= 8))
 
 /* Open the FXO line and listen on port (0 = DIALSVC_PORT) on the LAN
- * interface. base: the modem settings. 0, or -1 (logged) when there is no
- * such line. */
+ * interface. base: the modem settings (its echo_delay is set here, from
+ * the driver). 0, or -1 (logged) when there is no such line. */
 int  dialsvc_open(const char *dev, uint16_t port, const dce_cfg_t *base);
 /* the line's descriptor for poll(), -1 when not open */
 int  dialsvc_fd(void);

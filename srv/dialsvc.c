@@ -2,6 +2,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include <netinet/in.h>
@@ -99,13 +100,43 @@ fail:
     return -1;
 }
 
+/* the driver's own path, samples (dialsvc.h), or -1 when it does not say */
+static int driver_delay(const char *dev)
+{
+    char path[128], text[16];
+    const char *name = strrchr(dev, '/');
+    int fd, v = -1;
+    ssize_t n;
+    name = name ? name + 1 : dev;
+    if ((size_t)snprintf(path, sizeof path, "/sys/class/misc/%s/device/echo_delay", name) >= sizeof path) return -1;
+    if ((fd = open(path, O_RDONLY | O_CLOEXEC)) < 0) return -1;
+    n = read(fd, text, sizeof text - 1);
+    close(fd);
+    if (n > 0) {
+        char *end;
+        long l;
+        text[n] = 0;
+        l = strtol(text, &end, 10);
+        if (end != text && l >= 0 && l < 4000) v = (int)l;
+    }
+    return v;
+}
+
 int dialsvc_open(const char *dev, uint16_t port, const dce_cfg_t *base)
 {
+    dce_cfg_t cfg = *base;
+    int dd;
     lfd = open(dev, O_RDWR | O_CLOEXEC);
     if (lfd < 0) { logf_(CFG_LOG_WARN, "dial-out: %s: %s", dev, strerror(errno)); return -1; }
     if (write(lfd, "u", 1) != 1) logf_(CFG_LOG_WARN, "dial-out: cannot set the law: %s", strerror(errno));
     lport = port ? port : DIALSVC_PORT;
-    dialout_init(&D, base, to_host, log_line, NULL);
+    dd = driver_delay(dev);
+    cfg.echo_delay = dd >= 0 && DIALSVC_LIB_TAKES_DELAY ? dd : 0;
+    if (dd < 0) logf_(CFG_LOG_INFO, "dial-out: the driver does not say its delay: echo canceller from 0");
+    else if (!DIALSVC_LIB_TAKES_DELAY) logf_(CFG_LOG_INFO, "dial-out: the driver's path is %d samples; libv90modem %d.%d.%d cannot take it (0.7.8 can): echo canceller from 0",
+                                             dd, V90M_VERSION_MAJOR, V90M_VERSION_MINOR, V90M_VERSION_PATCH);
+    else logf_(CFG_LOG_INFO, "dial-out: echo canceller from %d samples (the driver's own path)", dd);
+    dialout_init(&D, &cfg, to_host, log_line, NULL);
     hook_sent = -1;
     lst = listen_lan();
     if (lst < 0) logf_(CFG_LOG_WARN, "dial-out: cannot listen on %s port %u: %s (trying again)", lan_if, lport, strerror(errno));
