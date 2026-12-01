@@ -453,6 +453,9 @@ static void log_ppp_end(const char *who, const dce_t *d)
      * ended (Windows hangs up itself, error 742) */
     if (d->ppp_end != PPP_END_ENCRYPT_REQUIRED && srv_mppe_note(k, note, sizeof note))
         logf_(CFG_LOG_INFO, "%s  PPP: %s", who, note);
+    /* a caller that takes packets smaller than ours (a WebTV box, say) */
+    if (srv_mtu_note(&ps, note, sizeof note))
+        logf_(CFG_LOG_INFO, "%s  PPP: %s", who, note);
     if (d->ppp_end == PPP_END_NONE || d->ppp_end == PPP_END_PEER_TERMINATED ||
         d->ppp_end == PPP_END_LOWER_DOWN || d->ppp_end == PPP_END_LOCAL_CLOSE ||
         (unsigned)d->ppp_end >= sizeof why / sizeof why[0]) return;

@@ -214,6 +214,10 @@ size_t  srv_data_end_text(const v90m_data_end *e, char *buf, size_t n);
 /* who began a retrain or renegotiation (a V90M_CAUSE_*), as the log says
  * it after "a retrain": " begun by ..." or "" for a cause it does not know */
 const char *srv_retrain_whose(int cause);
+/* the packet sizes of a call for its log: each side's MRU, the TCP SYNs
+ * clamped to fit (ppp_mss_clamp) and the packets too big for the caller;
+ * "" (0) when both took 1500 and nothing was clamped or dropped */
+size_t  srv_mtu_note(const ppp_status_t *ps, char *buf, size_t n);
 /* The Van Jacobson header compression line of a call's log: each way, the
  * TCP packets sent compressed of all sent with a slot, and the slots; the
  * packets dropped. "" and 0 when it was agreed neither way. */

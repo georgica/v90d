@@ -1420,6 +1420,120 @@ static void test_data_and_lcp_codes(void)
     CHECK_EQ_I(ppp_output_pending(&S), 0);
 }
 
+/* ---- TCP MSS clamping (ppp_mss_clamp) ---------------------------------- */
+
+static uint16_t csum16(uint32_t s, const uint8_t *d, size_t n)
+{
+    size_t i;
+    for (i = 0; i + 1 < n; i += 2) s += (uint32_t)d[i] << 8 | d[i + 1];
+    if (n & 1) s += (uint32_t)d[n - 1] << 8;
+    while (s >> 16) s = (s & 0xffff) + (s >> 16);
+    return (uint16_t)~s;
+}
+/* the TCP checksum of an IPv4 packet: 0 when it verifies */
+static uint16_t tcp_verify(const uint8_t *ip, size_t n)
+{
+    size_t ihl = (size_t)(ip[0] & 15) * 4;
+    uint32_t s = 0;
+    s += (uint32_t)ip[12] << 8 | ip[13]; s += (uint32_t)ip[14] << 8 | ip[15];
+    s += (uint32_t)ip[16] << 8 | ip[17]; s += (uint32_t)ip[18] << 8 | ip[19];
+    s += 6; s += (uint32_t)(n - ihl);
+    return csum16(s, ip + ihl, n - ihl);
+}
+/* an IPv4 TCP segment with flags and the options given (padded to 4),
+ * both checksums right; returns its length */
+static size_t make_tcp(uint8_t *ip, uint8_t flags, const uint8_t *opt, size_t on)
+{
+    size_t ol = (on + 3) & ~(size_t)3, n = 20 + 20 + ol;
+    uint16_t c;
+    memset(ip, 0, n);
+    ip[0] = 0x45; ip[2] = (uint8_t)(n >> 8); ip[3] = (uint8_t)n;
+    ip[6] = 0x40;                         /* DF */
+    ip[8] = 64; ip[9] = 6;
+    ip[12] = 10; ip[13] = 64; ip[14] = 64; ip[15] = 2;
+    ip[16] = 31; ip[17] = 97; ip[18] = 100; ip[19] = 150;
+    c = csum16(0, ip, 20); ip[10] = (uint8_t)(c >> 8); ip[11] = (uint8_t)c;
+    ip[20] = 0x04; ip[21] = 0x01; ip[22] = 0x00; ip[23] = 0x50;   /* ports */
+    ip[24] = 1; ip[28] = 0;
+    ip[32] = (uint8_t)((5 + ol / 4) << 4); ip[33] = flags;
+    ip[34] = 0xff; ip[35] = 0xff;
+    memcpy(ip + 40, opt, on);             /* the rest of the options: zero (EOL) */
+    c = tcp_verify(ip, n); ip[36] = (uint8_t)(c >> 8); ip[37] = (uint8_t)c;
+    return n;
+}
+static void test_mss_clamp(void)
+{
+    uint8_t ip[80];
+    const uint8_t mss1460[] = { 2, 4, 0x05, 0xb4 };
+    const uint8_t nop_mss[] = { 1, 2, 4, 0x05, 0xb4 };      /* the value on an odd offset */
+    const uint8_t mss500[]  = { 2, 4, 0x01, 0xf4 };
+    size_t n;
+
+    /* a SYN with MSS 1460 clamped to 536, the checksum still right */
+    n = make_tcp(ip, 0x02, mss1460, sizeof mss1460);
+    CHECK_EQ_I(tcp_verify(ip, n), 0);
+    CHECK_EQ_I(ppp_mss_clamp(ip, n, 536), 1);
+    CHECK_EQ_I(ip[42] << 8 | ip[43], 536);
+    CHECK_EQ_I(tcp_verify(ip, n), 0);
+    /* a SYN-ACK, the option after a NOP (odd offset) */
+    n = make_tcp(ip, 0x12, nop_mss, sizeof nop_mss);
+    CHECK_EQ_I(ppp_mss_clamp(ip, n, 256), 1);
+    CHECK_EQ_I(ip[43] << 8 | ip[44], 256);
+    CHECK_EQ_I(tcp_verify(ip, n), 0);
+    /* left alone: already small, not a SYN, a fragment, not TCP, cut short */
+    n = make_tcp(ip, 0x02, mss500, sizeof mss500);
+    CHECK_EQ_I(ppp_mss_clamp(ip, n, 536), 0);
+    CHECK_EQ_I(ip[42] << 8 | ip[43], 500);
+    n = make_tcp(ip, 0x10, mss1460, sizeof mss1460);
+    CHECK_EQ_I(ppp_mss_clamp(ip, n, 536), 0);
+    n = make_tcp(ip, 0x02, mss1460, sizeof mss1460);
+    ip[7] = 8;                            /* fragment offset 64 */
+    CHECK_EQ_I(ppp_mss_clamp(ip, n, 536), 0);
+    n = make_tcp(ip, 0x02, mss1460, sizeof mss1460);
+    ip[9] = 17;
+    CHECK_EQ_I(ppp_mss_clamp(ip, n, 536), 0);
+    n = make_tcp(ip, 0x02, mss1460, sizeof mss1460);
+    CHECK_EQ_I(ppp_mss_clamp(ip, 42, 536), 0);
+    CHECK_EQ_I(ppp_mss_clamp(ip, 10, 536), 0);
+}
+
+/* with a caller whose MRU is 296: SYNs either way carry an MSS that fits
+ * (296 - 40), and a datagram too big for it is counted as it is dropped */
+static void test_mss_link(void)
+{
+    ppp_config_t c;
+    frame_t *f;
+    const uint8_t po[] = { 1, 4, 0x01, 0x28 };       /* MRU 296 */
+    const uint8_t mss1460[] = { 2, 4, 0x05, 0xb4 };
+    uint8_t ip[80], big[400];
+    size_t n;
+
+    memset(big, 0x55, sizeof big);
+    base_cfg(&c);
+    start(&c);
+    to_network(po, sizeof po);
+    ipcp_up();
+    CHECK_EQ_I(status()->peer_mru, 296);
+    CHECK_EQ_I(ppp_link_mss(&S), 256);
+    /* towards the caller */
+    n = make_tcp(ip, 0x12, mss1460, sizeof mss1460);
+    CHECK_EQ_I(ppp_send_ip(&S, ip, n), 0);
+    pull();
+    f = find(PPP_PROTO_IP, 0);
+    CHECK(f && f->n == n && (f->d[42] << 8 | f->d[43]) == 256 && tcp_verify(f->d, n) == 0);
+    CHECK_EQ_I(ip[42] << 8 | ip[43], 1460);           /* the caller's buffer untouched */
+    /* from the caller */
+    n = make_tcp(ip, 0x02, mss1460, sizeof mss1460);
+    push(PPP_PROTO_IP, ip, n);
+    CHECK_EQ_I(ip_count, 1);
+    CHECK(ip_len == n && (ip_got[42] << 8 | ip_got[43]) == 256 && tcp_verify(ip_got, n) == 0);
+    CHECK_EQ_I(status()->counters.mss_clamped, 2);
+    /* too big for the caller: dropped and counted */
+    CHECK_EQ_I(ppp_send_ip(&S, big, 297), PPP_ERR_SIZE);
+    CHECK_EQ_I(ppp_send_ip(&S, big, 400), PPP_ERR_SIZE);
+    CHECK_EQ_I(status()->counters.tx_too_big, 2);
+}
+
 static void test_compression_and_accm(void)
 {
     ppp_config_t c;
@@ -2130,6 +2244,8 @@ int main(void)
     test_ipcp();
     test_data_and_lcp_codes();
     test_compression_and_accm();
+    test_mss_clamp();
+    test_mss_link();
     test_tx_buffer();
     test_keepalive();
     test_no_peer_and_loopback();

@@ -2159,6 +2159,25 @@ static void test_vj_text(void)
     CHECK(srv_vj_text(NULL, b, sizeof b) == 0);
 }
 
+/* the packet sizes of a call, as its log says them (srv_mtu_note): only
+ * when a side took less than 1500 or something was clamped or dropped */
+static void test_mtu_note(void)
+{
+    ppp_status_t ps; char b[200];
+    memset(&ps, 0, sizeof ps);
+    ps.our_mru = 1500; ps.peer_mru = 1500;
+    CHECK(srv_mtu_note(&ps, b, sizeof b) == 0 && b[0] == 0);
+    ps.peer_mru = 576; ps.counters.mss_clamped = 3; ps.counters.tx_too_big = 2;
+    CHECK(srv_mtu_note(&ps, b, sizeof b) > 0);
+    CHECK(strcmp(b, "packet size: the caller takes 576 octets, we take 1500; "
+                    "3 TCP connections held to 536 octets a segment; 2 packets too big for the caller dropped") == 0);
+    ps.peer_mru = 1500; ps.counters.mss_clamped = 0;
+    CHECK(srv_mtu_note(&ps, b, sizeof b) > 0);
+    CHECK(strcmp(b, "packet size: the caller takes 1500 octets, we take 1500; "
+                    "2 packets too big for the caller dropped") == 0);
+    CHECK(srv_mtu_note(NULL, b, sizeof b) == 0 && b[0] == 0);
+}
+
 /* who began a retrain or renegotiation, as the call's log says it
  * (srv_retrain_whose), from libv90modem's V90M_CAUSE_* */
 static void test_retrain_whose(void)
@@ -2468,6 +2487,7 @@ int main(void)
     test_k56_text();
     test_qc_text();
     test_retrain_whose();
+    test_mtu_note();
     test_data_end_text();
     test_vj_text();
     test_mppe_note();

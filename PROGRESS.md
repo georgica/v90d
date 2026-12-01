@@ -3486,3 +3486,30 @@ data mode. The fixes from the review have not been run on a box.
   numeric for the stock image header; PR #50).
 - Tests: loader (the V1.5A part number boots); srv test_webtv (both 800
   numbers: no V.90, V.92, x2 or K56flex, the heavy slot not taken).
+
+## 0.14.6: TCP held to the caller's packet size (2026-12-01)
+
+- A WebTV member could not load pages with images, on V.34 and V.90, even
+  on calls with a clean V.42 link. Every caller's IP goes through one tunnel
+  whose MTU is our MRU (1500), and ppp_send_ip drops a datagram over the
+  caller's MRU (PPP_ERR_SIZE) without telling anyone, so a caller that
+  agreed a smaller MRU never got a full-size segment: small pages loaded,
+  downloads stalled. Not yet confirmed on that member's call (the MRU was
+  never logged); the fix and the log line together settle it.
+- Now the MSS option of every TCP SYN, either way, is lowered to the smaller
+  MRU of the two ends, less MPPE's 4 octets when on, less 40
+  (ppp_mss_clamp, ppp_link_mss; the TCP checksum recomputed), so neither
+  end sends a segment the link cannot take. IPv4 only.
+- A datagram still too big for the caller is counted (counters.tx_too_big);
+  SYNs clamped too (counters.mss_clamped). After a call whose sides took
+  less than 1500, or with either count, the log says
+  `PPP: packet size: the caller takes 576 octets, we take 1500; 3 TCP
+  connections held to 536 octets a segment; 2 packets too big for the
+  caller dropped` (srv_mtu_note).
+- The Netstalgia ISP has the same gap for clear and WebTV calls (its MSS
+  clamp runs only under MPPE); told, its change is the owner's call.
+- Tests: ppp test_mss_clamp (MSS 1460 to 536, an odd offset after a NOP,
+  the checksum checked; left alone: smaller already, no SYN, a fragment,
+  UDP, cut short) and test_mss_link (a caller with MRU 296: SYNs both ways
+  held to 256, the sender's buffer untouched, too-big datagrams counted);
+  srv test_mtu_note.

@@ -213,6 +213,33 @@ const char *srv_retrain_whose(int cause)
     }
 }
 
+size_t srv_mtu_note(const ppp_status_t *ps, char *buf, size_t n)
+{
+    const ppp_counters_t *k;
+    unsigned m;
+    size_t at;
+    int r;
+    if (!buf || !n) return 0;
+    buf[0] = 0;
+    if (!ps) return 0;
+    k = &ps->counters;
+    if (ps->peer_mru >= 1500 && ps->our_mru >= 1500 && !k->mss_clamped && !k->tx_too_big) return 0;
+    r = snprintf(buf, n, "packet size: the caller takes %u octets, we take %u", ps->peer_mru, ps->our_mru);
+    at = r < 0 ? 0 : (size_t)r;
+    if (k->mss_clamped && at < n) {
+        m = ps->peer_mru < ps->our_mru ? ps->peer_mru : ps->our_mru;
+        if (k->mppe_keybits) m -= PPP_MPPE_OVERHEAD;
+        r = snprintf(buf + at, n - at, "; %lu TCP connections held to %u octets a segment",
+                     (unsigned long)k->mss_clamped, m > 40 ? m - 40 : 0);
+        at += r < 0 ? 0 : (size_t)r;
+    }
+    if (k->tx_too_big && at < n) {
+        r = snprintf(buf + at, n - at, "; %lu packets too big for the caller dropped", (unsigned long)k->tx_too_big);
+        at += r < 0 ? 0 : (size_t)r;
+    }
+    return at < n ? at : n - 1;
+}
+
 size_t srv_data_end_text(const v90m_data_end *e, char *buf, size_t n)
 {
     char where[200] = "", snr[16], lvl[16];
