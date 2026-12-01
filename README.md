@@ -165,7 +165,13 @@ more and then fails error control); the log shows both rates after the
 call. A box whose call-waiting detection is on can hang up after a short
 stop of the data that it takes for call waiting; every stop is in the log
 (`data stopped ...`), and turning that detection off in the box's dialing
-settings is the fix. The box answers no PPP echo request, so a WebTV port
+settings is the fix. On every call, WebTV or not, the MSS of each TCP
+connection's opening packets is lowered to fit the smaller of the two
+sides' packet sizes (MRU), so a caller that takes packets under 1500 octets
+still gets whole pages and images (up to 0.14.5 the full-size packets of a
+download were dropped and it stalled); the log line `packet size: ...`
+after the call shows both sizes, the connections held and any packet still
+too big. The box answers no PPP echo request, so a WebTV port
 sends it none (up to 0.14.1 a busy box was cut off after about 2 minutes,
 "the caller stopped answering echo requests"). A WebTV Plus whose log shows a rate renegotiation
 begun by the caller about every 22 s is running its modem's automatic

@@ -2212,6 +2212,8 @@ static void protocol_reject(ppp_t *p, uint16_t proto,
 }
 
 /* a network-layer packet, as it arrived or after decompression */
+static const uint8_t *clamp_syn(ppp_t *p, const uint8_t *pkt, size_t len);
+
 static void net_input(ppp_t *p, uint16_t proto, const uint8_t *info, size_t n, int encrypted)
 {
     switch (proto) {
@@ -2239,7 +2241,7 @@ static void net_input(ppp_t *p, uint16_t proto, const uint8_t *info, size_t n, i
             if (proto == PPP_PROTO_VJC) p->cnt.vj_rx_comp++; else p->cnt.vj_rx_uncomp++;
             p->cnt.rx_ip++;
             if (p->cfg.ip_rx)
-                p->cfg.ip_rx(p->cfg.ctx, p->vjbuf, (size_t)r);
+                p->cfg.ip_rx(p->cfg.ctx, clamp_syn(p, p->vjbuf, (size_t)r), (size_t)r);
         }
         break;
     case PPP_PROTO_IP:
@@ -2250,7 +2252,7 @@ static void net_input(ppp_t *p, uint16_t proto, const uint8_t *info, size_t n, i
         } else if (p->ipcp.state == PPP_FSM_OPENED) {
             p->cnt.rx_ip++;
             if (p->cfg.ip_rx)
-                p->cfg.ip_rx(p->cfg.ctx, info, n);
+                p->cfg.ip_rx(p->cfg.ctx, clamp_syn(p, info, n), n);
         } else {
             p->cnt.rx_discards++;
         }
@@ -2770,6 +2772,77 @@ void ppp_set_comp_queue(ppp_t *p, size_t octets)
     p->comp_queue = octets;
 }
 
+/* ---- TCP MSS clamping (ppp.h) --------------------------------------------- */
+
+/* the IPv4 header length of a whole, unfragmented IPv4 TCP packet whose TCP
+ * header is all there, 0 otherwise */
+static size_t tcp_at(const uint8_t *ip, size_t n)
+{
+    size_t ihl;
+    if (n < 40 || (ip[0] >> 4) != 4 || ip[9] != 6) return 0;
+    ihl = (size_t)(ip[0] & 15) * 4;
+    if (ihl < 20 || ((size_t)ip[2] << 8 | ip[3]) != n) return 0;
+    if ((ip[6] & 0x1f) || ip[7] || (ip[6] & 0x20)) return 0;   /* a fragment */
+    if (n < ihl + 20 || n < ihl + (size_t)(ip[ihl + 12] >> 4) * 4) return 0;
+    return ihl;
+}
+static int is_syn(const uint8_t *ip, size_t n)
+{
+    size_t ihl = tcp_at(ip, n);
+    return ihl && (ip[ihl + 13] & 0x02);
+}
+
+int ppp_mss_clamp(uint8_t *ip, size_t len, unsigned mss)
+{
+    size_t ihl = ip ? tcp_at(ip, len) : 0, i, end;
+    uint8_t *t;
+    if (!ihl || !(ip[ihl + 13] & 0x02) || mss == 0 || mss > 0xffff) return 0;
+    t = ip + ihl;
+    end = (size_t)(t[12] >> 4) * 4;
+    for (i = 20; i < end; ) {
+        if (t[i] == 0) break;                       /* end of options */
+        if (t[i] == 1) { i++; continue; }           /* NOP */
+        if (i + 1 >= end || t[i + 1] < 2 || i + t[i + 1] > end) break;
+        if (t[i] == 2 && t[i + 1] == 4) {
+            unsigned have = (unsigned)t[i + 2] << 8 | t[i + 3];
+            uint32_t s = 0; size_t k, seg = len - ihl;
+            if (have <= mss) return 0;
+            t[i + 2] = (uint8_t)(mss >> 8); t[i + 3] = (uint8_t)mss;
+            /* the checksum again, whole: a SYN is short */
+            t[16] = t[17] = 0;
+            for (k = 12; k < 20; k += 2) s += (uint32_t)ip[k] << 8 | ip[k + 1];
+            s += 6u + (uint32_t)seg;
+            for (k = 0; k + 1 < seg; k += 2) s += (uint32_t)t[k] << 8 | t[k + 1];
+            if (seg & 1) s += (uint32_t)t[seg - 1] << 8;
+            while (s >> 16) s = (s & 0xffff) + (s >> 16);
+            s = ~s & 0xffff;
+            t[16] = (uint8_t)(s >> 8); t[17] = (uint8_t)s;
+            return 1;
+        }
+        i += t[i + 1];
+    }
+    return 0;
+}
+
+unsigned ppp_link_mss(const ppp_t *p)
+{
+    unsigned m = p->peer_mru < p->mru ? p->peer_mru : p->mru;
+    if (p->tx_alg == PPP_COMP_MPPE || p->rx_alg == PPP_COMP_MPPE) m -= PPP_MPPE_OVERHEAD;
+    return m > 40 ? m - 40 : 0;
+}
+
+/* a SYN either way: its MSS lowered to fit the link, in buf (a copy when the
+ * packet is someone else's); the packet to use */
+static const uint8_t *clamp_syn(ppp_t *p, const uint8_t *pkt, size_t len)
+{
+    unsigned mss;
+    if (!is_syn(pkt, len) || len > sizeof p->mssbuf) return pkt;
+    mss = ppp_link_mss(p);
+    if (pkt != p->mssbuf && pkt != p->vjbuf) { memcpy(p->mssbuf, pkt, len); pkt = p->mssbuf; }
+    if (ppp_mss_clamp((uint8_t *)(uintptr_t)pkt, len, mss)) p->cnt.mss_clamped++;
+    return pkt;
+}
+
 int ppp_send_ip(ppp_t *p, const uint8_t *pkt, size_t len)
 {
     if (p->phase != PPP_PHASE_NETWORK || p->ipcp.state != PPP_FSM_OPENED)
@@ -2778,11 +2851,16 @@ int ppp_send_ip(ppp_t *p, const uint8_t *pkt, size_t len)
      * until MPPE is up (IPCP can open before CCP does) */
     if (mppe_hold(p) && p->tx_alg != PPP_COMP_MPPE)
         return PPP_ERR_DOWN;
-    if (len > p->peer_mru)
+    if (len > p->peer_mru) {
+        p->cnt.tx_too_big++;
         return PPP_ERR_SIZE;
+    }
     /* MPPE has no native form to fall back on: the whole frame must fit */
-    if (p->tx_alg == PPP_COMP_MPPE && len + PPP_MPPE_OVERHEAD > p->peer_mru)
+    if (p->tx_alg == PPP_COMP_MPPE && len + PPP_MPPE_OVERHEAD > p->peer_mru) {
+        p->cnt.tx_too_big++;
         return PPP_ERR_SIZE;
+    }
+    pkt = clamp_syn(p, pkt, len);
     {
         /* Van Jacobson first (RFC 1144, on the datagram), then CCP's
          * compression or encryption of whatever that made of it */

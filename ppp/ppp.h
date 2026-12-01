@@ -257,6 +257,8 @@ typedef struct {
     uint32_t tx_frames;
     uint32_t tx_ip;
     uint32_t tx_dropped;       /* control frames lost to a full tx buffer */
+    uint32_t tx_too_big;       /* IP datagrams over the peer's MRU: dropped */
+    uint32_t mss_clamped;      /* TCP SYNs (either way) whose MSS was lowered to fit */
     /* packet compression. The algorithms are the last ones agreed in this
      * session (PPP_COMP_*): they stay when CCP or the link goes down, so
      * that the figures can be read after the call. */
@@ -361,6 +363,7 @@ typedef struct ppp {
     uint8_t  pend_vj_slots, pend_vj_cid;   /* the peer's VJ option we Acked (0 slots: none) */
     ppp_vj_t vj;               /* the header compression state, both ways */
     uint8_t  vjbuf[PPP_MAX_MRU];
+    uint8_t  mssbuf[PPP_MAX_MRU];   /* a SYN being clamped (ppp_mss_clamp) */
     uint32_t vj_lost_seen;     /* frames lost on the way in, as last told to VJ */
     uint32_t our_ip, peer_ip, pend_peer_ip;
 
@@ -467,6 +470,18 @@ void ppp_set_comp_queue(ppp_t *p, size_t octets);
 #define PPP_ERR_SIZE  (-2)
 #define PPP_ERR_FULL  (-3)
 int ppp_send_ip(ppp_t *p, const uint8_t *pkt, size_t len);
+
+/* TCP MSS clamping. Every caller's IP shares one tunnel whose MTU is our
+ * configured MRU, so a caller that agreed a smaller MRU would never get a
+ * full-size segment (ppp_send_ip refuses it, and nothing tells the sender).
+ * The MSS option of every TCP SYN, either way, is therefore lowered to
+ * ppp_link_mss: the smaller MRU of the two ends, less MPPE's 4 octets when
+ * MPPE is on, less 40 for the IPv4 and TCP headers.
+ * ppp_mss_clamp lowers it in an IPv4 packet in place, fixing the TCP
+ * checksum: 1 = changed, 0 = left alone (not a TCP SYN, a fragment, no MSS
+ * option, already small enough, malformed). */
+int      ppp_mss_clamp(uint8_t *ip, size_t len, unsigned mss);
+unsigned ppp_link_mss(const ppp_t *p);
 
 /* Advance time by ms milliseconds (restart timers, keepalive, auth
  * timeout). Call it regularly, e.g. every 10..100 ms. */
