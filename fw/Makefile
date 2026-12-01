@@ -49,7 +49,8 @@ tools: tools/v90nv.host tools/v90nv.arm
 	$(CROSS)gcc -Os -static -Wall -o tools/peek.arm tools/peek.c
 	$(CROSS)gcc -std=gnu99 -O1 -static -Wall -Wextra -o tools/slicpoke.arm tools/slicpoke.c drv/proslic.c drv/slic.c
 	$(CROSS)gcc -std=gnu99 -O1 -static -Wall -Wextra -o tools/tdmpoke.arm tools/tdmpoke.c
-	$(CROSS)strip tools/peek.arm tools/slicpoke.arm tools/tdmpoke.arm
+	$(CROSS)gcc -std=gnu99 -O1 -static -Wall -Wextra -o tools/fxotool.arm tools/fxotool.c -lm
+	$(CROSS)strip tools/peek.arm tools/slicpoke.arm tools/tdmpoke.arm tools/fxotool.arm
 
 # what goes into the image besides the kernel: built first, so that an image
 # never carries a flash tool or a daemon older than its sources

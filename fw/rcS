@@ -129,6 +129,9 @@ fi
 if [ "$(sed -n 's/^model=//p' $WHERE 2>/dev/null)" = ht813 ]; then
     if echo 1 > /sys/bus/platform/devices/5f00000.line/relay; then say "phone relay on"
     else say "phone relay could not be switched on"; fi
+    # its FXO (LINE jack): an Si3050 in port 2's place, /dev/v90fxo (bring-up)
+    if echo 1 > /sys/bus/platform/devices/5f00000.line/fxo 2>/dev/null; then say "FXO on /dev/v90fxo"
+    else say "no FXO found"; fi
 fi
 
 # the telephone lines: the character devices of our SLIC driver (fw/drv),

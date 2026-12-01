@@ -25,7 +25,7 @@ stock as before.
 | HT801 | V1.1C | `9610003611C` | DVF99 (same device tree) | 1 | 1 × Si3217x (factory data) | **Accepted by the loader, untested** |
 | HT801 | V1.1A | `9610003611A` | DSPG DVF9918 (measured) | 1 | 1 × Si3217x (measured) | **Runs v90d from flash** (loader, network with IPv6, web, one FXS port; no dial-up call through it yet) |
 | HT801 | V2.x | not yet known | DVF9918 (expected) | 1 | 1 × Si3217x (expected) | **Expected, untested** |
-| HT813 | not yet known | `9610006311A` | DVF99 (measured) | 1 (and 1 FXO, not driven) | 1 × Si3217x rev C (measured) | **Runs v90d from flash, bring-up** (loader, network on the WAN and LAN ports, web, the FXS port answers a modem; FXO not driven; see below) |
+| HT813 | not yet known | `9610006311A` | DVF99 (measured) | 1 (and 1 FXO, not driven) | 1 × Si3217x rev C (measured) | **Runs v90d from flash, bring-up** (loader, network on the WAN and LAN ports, web, the FXS port answers a modem; FXO driven, no modem on it yet; see below) |
 | HT802V2 | V2.0A | `9610009420A` | Rockchip RK3308H | 2 | Si32283 ProSLIC | **Rockchip; under investigation** |
 | Obihai OBi200 | 1.4 | (none) | Marvell FFxAV (88E7251 family), ARM926 | 1 | 1 × Si3226x (channel 0 wired) | **Tested** |
 | Obihai OBi202 | not yet seen | (none) | the same platform (expected) | 2 | 1 × Si3226x, both channels (expected) | **Not yet: needs work** |
@@ -106,9 +106,13 @@ the stock upload of `v90d-ht813fw.bin` renamed to `ht813fw.bin`:
   pin and fw/rcS switches it on, on an HT813 only (v90line's `relay`
   attribute); with it on, the phone jack carries the SLIC and a modem on it
   gets an answer.
-- The FXO is not driven. The stock driver turns a DAA on through register 74
-  of an Si32178 (a Si3217x with an FXO side), or uses a separate Si3050 on
-  older board versions; which one this unit has is not known yet.
+- The FXO (LINE jack) is a separate Si3050 with its line-side part (line-side
+  ID 3), on the line's second chip select with its own reset on EGPIO18, as
+  in the GPL tree; the same control octets as the ProSLIC. fw/rcS gives it
+  port 2's place as `/dev/v90fxo` on an HT813 (fw/drv/daa.c, the UK line
+  profile, 16-bit linear PCM in slot 1). With LINE cabled to the box's own
+  PHONE jack it goes off hook, and digits dialled through it reach v90d's
+  answering side. Nothing runs a modem on it yet.
 
 ## The Obihai OBi200
 

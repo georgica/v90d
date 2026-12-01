@@ -229,6 +229,9 @@
 			 * ht813_9610006310a.dts); no HT80x tree uses the pin. The
 			 * driver claims it only when told to (fw/rcS, HT813 only). */
 			relay-gpios = <&gpio 18 0>;			/* AGPIO18 */
+			/* bring-up: the HT813's FXO part's reset (the same GPL tree);
+			 * claimed only through the driver's fxo_reset attribute */
+			fxo-reset-gpios = <&gpio 146 0>;		/* EGPIO18 */
 		};
 
 		gmac: ethernet@6e00000 {
