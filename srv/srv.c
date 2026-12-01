@@ -511,8 +511,10 @@ static void call_start(srv_t *s)
     svc = other && !bbs && srv_svc_number(s, s->tel.dialed);
     /* the PROTOWEB number: the port's dial-up connection, with the archive */
     s->protoweb = other && !bbs && !svc && protoweb_here(s) && cfg_svc_number_match(SRV_PROTOWEB, s->tel.dialed);
-    /* the toll-free number of a box with no TellyScript (srv.h) */
-    webtv_tf = s->webtv && cfg_svc_number_match(SRV_WEBTV_TF, s->tel.dialed);
+    /* WebTV's two 800 numbers (srv.h), V.34 at most: the toll-free one of a
+     * box with no TellyScript, and 1-800-WEBTV-00; the 56K number 484 is not */
+    webtv_tf = s->webtv && (cfg_svc_number_match(SRV_WEBTV_TF, s->tel.dialed)
+                            || cfg_svc_number_match(SRV_WEBTV, s->tel.dialed));
     /* the time service (SRV_ACTS): ACTS's own terms, octets at the line's rate */
     acts = other && !bbs && !svc && !s->protoweb && acts_here(s) && cfg_svc_number_match(SRV_ACTS, s->tel.dialed);
     if (bbs) s->link = SRV_LINK_BBS;

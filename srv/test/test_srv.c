@@ -2304,13 +2304,16 @@ static void test_webtv(void)
     CHECK_EQ_I((int)S.dce.cfg.ppp.echo_interval_ms, 0);   /* nor echoes: it answers none */
     CHECK(S.dce.cfg.ppp.pap_cb != NULL && S.dce.cfg.ppp.pap_cb(S.dce.cfg.ppp.ctx, u, 3, pw, 6));
     CHECK(S.link != SRV_LINK_MENU);
-    CHECK((S.dce.cfg.modulations & V90M_MOD_V90) != 0);
+    /* both 800 numbers: V.34 at most, and the heavy slot is not taken */
+    CHECK_EQ_I((int)(S.dce.cfg.modulations & fast), 0);
+    CHECK((S.dce.cfg.modulations & V90M_MOD_V34) != 0);
+    CHECK_EQ_I(S.heavy_held, 0); CHECK_EQ_I(slot, 0);
     /* V.34 towards a box no faster than its own line probe said */
     CHECK((S.dce.cfg.modulations & V90M_OPT_V34_TX_CAP) != 0);
     /* a box's own login, nobody's on this port: connected */
     hang_up();
     webtv_call(&c, &slot, "8009328800");
-    CHECK_EQ_I(srv_webtv(&S), 1);
+    CHECK_EQ_I(srv_webtv(&S), 1); CHECK_EQ_I((int)(S.dce.cfg.modulations & fast), 0);
     start_modem(0, "box", "secret");
     CHECK(wait_ip(20000) > 0);
     hang_up();
