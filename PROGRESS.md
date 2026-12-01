@@ -3541,3 +3541,22 @@ data mode. The fixes from the review have not been run on a box.
   ppp_lower_down); srv test_lan_mtu (1496 gives 1456, 1500 none),
   test_mtu_note (from the kept values, an OBi's cap at both 1500).
 - On a box: not yet; the OBi200 at home takes this release next.
+
+## 0.14.8: 0.14.7's OBi200 change taken back out (2026-12-01)
+
+- **0.14.7 rested on a wrong diagnosis.** It blamed the OBi200's switch
+  (an 8-octet EtherType DSA tag pushing a full frame over 1522 octets) for
+  full 1500-octet packets that never arrived on test calls, set the OBi's
+  LAN to MTU 1496 and held every call's TCP to the LAN's MTU less 40. The
+  bench HT802, which has no such switch (stmmac, no tag), then failed in
+  exactly the same way on the same rig, with the same cutoff: 1496-octet
+  packets arrive, 1500-octet ones never do. The fault is in what both tests
+  share (the USR 56K, the Win98 serial-over-TCP bridge, the test computer's
+  PPP), not in either box. Members' boxes carry full-size packets (a WebTV
+  call through an HT802 took about 900 KB of images). So the LAN MTU line
+  in the OBi's start script, srv_set_lan_mtu and ppp's mss_max are gone,
+  and with them the tests that held them (test_mss_cap, test_lan_mtu).
+- **Kept from 0.14.7:** the `packet size:` line after a call reads the MRUs
+  as agreed and the MSS in use (counters.peer_mru, our_mru, mss) instead of
+  the values after the hang-up.
+- Tests: all v90d host groups (36) pass; the daemon builds clean.
