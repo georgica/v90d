@@ -1,7 +1,7 @@
 /* A Hayes-style modem on an FXO line (the HT813's LINE jack): the box as the
  * customer's modem, not the ISP's.
  *
- *     the host (a terminal or dial-up program, over TCP: rfc2217.h)
+ *     the host (a terminal or dial-up program, over TCP: raw, or rfc2217.h)
  *         <-> AT commands, result codes, then data
  *     dialout (this): call progress, dialling, the call
  *         <-> the call (dce/): libv90modem's calling modem (or answering,

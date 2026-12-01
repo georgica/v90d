@@ -189,7 +189,7 @@ done) &
 
 # respawn: a daemon that dies must not leave the line dead
 # the HT813's FXO, when the driver found it: the dial-out modem (dialsvc.h),
-# telnet / RFC 2217 on TCP port 2217 of the LAN
+# raw TCP on port 2218 and telnet / RFC 2217 on port 2217 of the LAN
 FXO=; [ -c /dev/v90fxo ] && FXO="-x /dev/v90fxo"
 # bring-up builds: record the dial-out modem's calls (rm the file for the next)
 [ -n "$FXO" ] && [ -f /etc/debug ] && FXO="$FXO -j /tmp/fxo.cap"

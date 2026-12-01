@@ -278,20 +278,25 @@ Netstalgia's own dial-in (`term/`).
 ## The dial-out modem (HT813)
 
 The HT813 has a LINE (FXO) jack as well as its phone jack. There, v90d is
-also a modem for a computer on the LAN to dial out with: the computer
-connects to TCP port 2217 on the box's LAN address and finds a Hayes
-modem. The port speaks telnet with the Com Port Control Option (RFC 2217),
-so it can be a serial port on the computer:
+also a modem for a computer on your network to dial out with. It is on
+two TCP ports of the box's address (the box is on its WAN and LAN jacks
+alike):
 
-    telnet 192.168.1.2 2217                     # type AT commands
+- **2218, raw TCP**: the octets as they are, both ways, as a COM-over-TCP
+  bridge sends them (`nc`, `socat`, a terminal program's TCP connection).
+  Closing the connection hangs up.
 
-and pyserial's `rfc2217://192.168.1.2:2217` URL, or a virtual COM port
-driver that speaks RFC 2217, sees DTR and DCD too (a raw TCP client does
-not work yet: it gets the telnet negotiation, and telnet doubles every
-0xFF octet): DTR off hangs up
-(`&D2`, the default), DCD is on during a call, RI while the line rings.
-One computer at a time (another is told the modem is busy). The port is
-only on the LAN interface: a dial-up caller of the box cannot reach it.
+      socat pty,link=/tmp/modem,raw,echo=0 tcp:192.168.1.2:2218   # a serial port for pppd
+
+- **2217, telnet with the Com Port Control Option (RFC 2217)**: `telnet
+  192.168.1.2 2217` to type AT commands, or pyserial's
+  `rfc2217://192.168.1.2:2217` URL or a virtual COM port driver that
+  speaks RFC 2217, which see the control lines too: DTR off hangs up
+  (`&D2`, the default), DCD is on during a call, RI while the line rings.
+
+One computer at a time on either port (another is told the modem is in
+use). Both are only on the box's Ethernet: a dial-up caller of the box
+cannot reach them.
 
 The commands:
 

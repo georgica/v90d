@@ -3660,3 +3660,11 @@ two boxes, no SIP, no exchange.
   answering modem over its line model, the DTMF digits checked, the DC
   blocker), test_rfc2217; fw/drv test_daa; the loader's test_boot (the
   HT813's part number).
+- The raw port (2218), on the same unit, firmware 0.14.9 bench: nothing
+  sent at connect; `AT` and `ATI3` answered; a connection to 2217
+  meanwhile got `The dial-out modem is in use.`; `AT+MS=V90`, `ATD5000`
+  gave `CONNECT 40000` after 17 s, and the far end's PPP frames came
+  through as sent (`~\xff}#\xc0!...`, the 0xFF single); closing the
+  connection hung up (`call ended (local hangup) after 27330 ms`).
+  Port 2217 afterwards: the telnet offers (`fffb01 fffb03 fffb00 fffd03
+  fffd00`) and `AT` answered.
