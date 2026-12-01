@@ -225,6 +225,10 @@
 			interrupts = <60>;
 			cs-gpios = <&gpio 112 0>, <&gpio 113 0>;	/* DGPIO16, DGPIO17 */
 			reset-gpios = <&gpio 149 0>, <&gpio 147 0>;	/* EGPIO21, EGPIO19 */
+			/* the HT813's phone relay (RL1_CTRL, its GPL device tree
+			 * ht813_9610006310a.dts); no HT80x tree uses the pin. The
+			 * driver claims it only when told to (fw/rcS, HT813 only). */
+			relay-gpios = <&gpio 18 0>;			/* AGPIO18 */
 		};
 
 		ethernet@6e00000 {

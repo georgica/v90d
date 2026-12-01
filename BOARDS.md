@@ -25,7 +25,7 @@ stock as before.
 | HT801 | V1.1C | `9610003611C` | DVF99 (same device tree) | 1 | 1 × Si3217x (factory data) | **Accepted by the loader, untested** |
 | HT801 | V1.1A | `9610003611A` | DSPG DVF9918 (measured) | 1 | 1 × Si3217x (measured) | **Runs v90d from flash** (loader, network with IPv6, web, one FXS port; no dial-up call through it yet) |
 | HT801 | V2.x | not yet known | DVF9918 (expected) | 1 | 1 × Si3217x (expected) | **Expected, untested** |
-| HT813 | not yet known | `9610006311A` | DVF99 (measured) | 1 (and 1 FXO, not driven) | 1 × Si3217x rev C (measured) | **Runs v90d from flash, bring-up** (loader, network on the LAN port, web, SLIC up; no line voltage at the phone jack yet; see below) |
+| HT813 | not yet known | `9610006311A` | DVF99 (measured) | 1 (and 1 FXO, not driven) | 1 × Si3217x rev C (measured) | **Runs v90d from flash, bring-up** (loader, network on the LAN port, web, the FXS port answers a modem; FXO not driven; see below) |
 | HT802V2 | V2.0A | `9610009420A` | Rockchip RK3308H | 2 | Si32283 ProSLIC | **Rockchip; under investigation** |
 | Obihai OBi200 | 1.4 | (none) | Marvell FFxAV (88E7251 family), ARM926 | 1 | 1 × Si3226x (channel 0 wired) | **Tested** |
 | Obihai OBi202 | not yet seen | (none) | the same platform (expected) | 2 | 1 × Si3226x, both channels (expected) | **Not yet: needs work** |
@@ -91,11 +91,13 @@ the stock upload of `v90d-ht813fw.bin` renamed to `ht813fw.bin`:
 - 32 MB RAM, Winbond W25Q128FV, the generic PHY at address 0, 100/Full.
 - The SLIC: id 0xB2 (Si3217x rev C) on the first chip select, up with a
   59.0 V battery; nothing answers on the second.
-- **No line voltage at the phone jack** although the SLIC is up. The stock
-  driver knows a `relay-gpio` ("FXS relay") that our device tree does not
-  drive; the likely cause is that relay, at rest, joining the phone jack to
-  the LINE jack instead of the SLIC. To be confirmed from the board's own
-  device tree (factory partition, flash 0x8000).
+- A relay (`RL1_CTRL`, AGPIO18 in Grandstream's GPL tree
+  `ht813_9610006310a.dts`) joins the phone jack to the LINE jack while it
+  rests; the stock driver drives it high at start. Undriven, the phone jack
+  had no line voltage although the SLIC was up. Our device tree names the
+  pin and fw/rcS switches it on, on an HT813 only (v90line's `relay`
+  attribute); with it on, the phone jack carries the SLIC and a modem on it
+  gets an answer.
 - The FXO is not driven. The stock driver turns a DAA on through register 74
   of an Si32178 (a Si3217x with an FXO side), or uses a separate Si3050 on
   older board versions; which one this unit has is not known yet.

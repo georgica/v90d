@@ -123,6 +123,14 @@ fi
 # the box has no battery clock: the call history wants the time of day
 ( sleep 10; ntpd -q -p pool.ntp.org ) >/dev/null 2>&1 &
 
+# the HT813's phone relay: at rest it joins the phone jack to the LINE jack;
+# on, the phone jack is on the SLIC (v90line.c, relay_store). Only on an
+# HT813: the pin may be something else on another board.
+if [ "$(sed -n 's/^model=//p' $WHERE 2>/dev/null)" = ht813 ]; then
+    if echo 1 > /sys/bus/platform/devices/5f00000.line/relay; then say "phone relay on"
+    else say "phone relay could not be switched on"; fi
+fi
+
 # the telephone lines: the character devices of our SLIC driver (fw/drv),
 # port 1 and port 2
 LINE=${V90D_LINE:-dev:/dev/v90line}

@@ -44,6 +44,7 @@
 #include <linux/gpio/consumer.h>
 #include <linux/interrupt.h>
 #include <linux/io.h>
+#include <linux/kstrtox.h>
 #include <linux/kthread.h>
 #include <linux/miscdevice.h>
 #include <linux/module.h>
@@ -164,6 +165,8 @@ struct v90line {
 	struct device *dev;
 	void __iomem *tdm, *spi;
 	struct gpio_desc *cs[PORTS], *rst[PORTS];
+	struct gpio_desc *relay;	/* the HT813's phone relay, once asked for (relay_store) */
+	struct mutex relay_lock;
 	spinlock_t lock;		/* the pumps and what goes with them */
 	int dual;			/* 1: one dual-channel part serves both ports on chip select 0 */
 	struct mutex spi_lock[PORTS];	/* per chip select: one register access at a time */
@@ -863,8 +866,50 @@ static ssize_t stats2_show(struct device *dev, struct device_attribute *attr, ch
 }
 static DEVICE_ATTR_RO(stats2);
 
+/* The HT813's relay between the phone jack and the LINE jack (its stock
+ * device tree's relay-gpio, RL1_CTRL). At rest, with its pin not driven, it
+ * joins the two jacks, so the phone jack does not reach the SLIC; the stock
+ * driver drives the pin high at start and keeps it there. The pin is the
+ * device tree's "relay" line; it is claimed only when 1 or 0 is first
+ * written here, since claiming it takes its pad from whatever else it does
+ * on another board. fw/rcS writes 1 on an HT813 only. Reads: "-" (not
+ * claimed), "0" or "1". */
+static ssize_t relay_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct v90line *l = dev_get_drvdata(dev);
+
+	return sysfs_emit(buf, "%s\n", !l->relay ? "-" : gpiod_get_raw_value(l->relay) ? "1" : "0");
+}
+
+static ssize_t relay_store(struct device *dev, struct device_attribute *attr, const char *buf, size_t n)
+{
+	struct v90line *l = dev_get_drvdata(dev);
+	bool on;
+	int r = kstrtobool(buf, &on);
+
+	if (r)
+		return r;
+	mutex_lock(&l->relay_lock);
+	if (!l->relay) {
+		struct gpio_desc *g = devm_gpiod_get_optional(dev, "relay", on ? GPIOD_OUT_HIGH : GPIOD_OUT_LOW);
+
+		if (IS_ERR_OR_NULL(g)) {
+			mutex_unlock(&l->relay_lock);
+			return g ? PTR_ERR(g) : -ENODEV;
+		}
+		l->relay = g;
+	} else {
+		gpiod_set_raw_value(l->relay, on);
+	}
+	mutex_unlock(&l->relay_lock);
+	dev_info(dev, "phone relay %s\n", on ? "on: the phone jack is on the SLIC" : "off");
+	return n;
+}
+static DEVICE_ATTR_ADMIN_RW(relay);
+
 static struct attribute *line_attrs[] = {
-	&dev_attr_stats.attr, &dev_attr_stats2.attr, &dev_attr_slic.attr, &dev_attr_slic2.attr, NULL
+	&dev_attr_stats.attr, &dev_attr_stats2.attr, &dev_attr_slic.attr, &dev_attr_slic2.attr,
+	&dev_attr_relay.attr, NULL
 };
 ATTRIBUTE_GROUPS(line);
 
@@ -879,6 +924,7 @@ static int line_probe(struct platform_device *pdev)
 		return -ENOMEM;
 	l->dev = dev;
 	spin_lock_init(&l->lock);
+	mutex_init(&l->relay_lock);
 	platform_set_drvdata(pdev, l);
 	pump_lin16_table(0, l->lin16[0]);
 	pump_lin16_table(1, l->lin16[1]);
@@ -1010,6 +1056,8 @@ static void line_shutdown(struct platform_device *pdev)
 	writel(0, l->tdm + T_INT_EN);
 	for (i = 0; i < PORTS; i++)
 		gpiod_set_raw_value(l->rst[i], 0);
+	if (l->relay)
+		gpiod_set_raw_value(l->relay, 0);	/* the jacks joined, as with the power off */
 }
 
 static const struct of_device_id line_of_match[] = {
