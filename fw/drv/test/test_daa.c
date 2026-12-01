@@ -50,6 +50,23 @@ static void test_setup_usa_and_absent(void)
     CHECK_EQ_I(C.reg[DAA_PCM], 0);              /* nothing written to what is not there */
 }
 
+static void test_setup_fxs600(void)
+{
+    static const uint8_t hyb[8] = { 0x00, 0xFE, 0x00, 0x01, 0xFF, 0x01, 0x00, 0x00 };
+    daa_cfg cfg = { DAA_FXS600, 16 };
+    int i;
+    fresh();
+    for (i = 0; i < 8; i++) C.reg[45 + i] = 0x55;
+    CHECK_EQ_I(daa_setup(&B, &cfg), DAA_OK);
+    CHECK_EQ_I(C.reg[DAA_ACTERM], 0x10);        /* 600 ohm */
+    CHECK_EQ_I(C.reg[DAA_DCTERM], 0xC2);
+    for (i = 0; i < 8; i++) CHECK_EQ_I(C.reg[45 + i], hyb[i]);
+    cfg.country = DAA_UK; fresh();
+    for (i = 0; i < 8; i++) C.reg[45 + i] = 0x55;
+    daa_setup(&B, &cfg);
+    for (i = 0; i < 8; i++) CHECK_EQ_I(C.reg[45 + i], 0);      /* no hybrid of another profile left over */
+}
+
 static void test_hook_and_poll(void)
 {
     daa_cfg cfg = { DAA_UK, 16 };
@@ -74,6 +91,7 @@ int main(void)
     test_present();
     test_setup_uk();
     test_setup_usa_and_absent();
+    test_setup_fxs600();
     test_hook_and_poll();
     T_REPORT("daa");
 }

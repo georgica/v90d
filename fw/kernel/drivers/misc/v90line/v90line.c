@@ -717,9 +717,13 @@ static int fxo_thread(void *data)
 {
 	struct v90port *p = data;
 	struct v90line *l = p->l;
-	daa_cfg cfg = { DAA_UK, 16 };
+	daa_cfg cfg = { DAA_FXS600, 16 };	/* its LINE jack goes to an FXS port (daa.h) */
 	unsigned long rev_until = jiffies;
 	int fails = 0, hook = 0, tick = 0;
+
+	/* jiffies starts five minutes short of its wrap: a mark left at 0
+	 * would count as "until then" for those five minutes */
+	p->fxo_ring_until = jiffies;
 
 	while (!kthread_should_stop()) {
 		int want;
@@ -746,7 +750,7 @@ static int fxo_thread(void *data)
 			port_format(p, p->law, 1);
 			msleep(100);	/* the line side's first readings */
 			daa_poll(&p->bus, &p->fxo_st);
-			dev_info(l->dev, "FXO: Si3050 up (revisions %02x), UK line, %d V on the line\n",
+			dev_info(l->dev, "FXO: Si3050 up (revisions %02x), 600 ohm line, %d V on the line\n",
 				 p->fxo_st.rev, p->fxo_st.line_v);
 		}
 		want = READ_ONCE(p->fxo_want);
@@ -765,7 +769,7 @@ static int fxo_thread(void *data)
 			if (p->fxo_st.polarity)
 				rev_until = jiffies + HZ;
 			bits = (hook ? FXO_OFFHOOK : 0)
-			     | (time_before(jiffies, p->fxo_ring_until) ? FXO_RINGING : 0)
+			     | (!hook && time_before(jiffies, p->fxo_ring_until) ? FXO_RINGING : 0)
 			     | ((hook ? p->fxo_st.loop > 0 : abs(p->fxo_st.line_v) >= 3) ? FXO_LINE : 0)
 			     | (time_before(jiffies, rev_until) ? FXO_REVERSAL : 0);
 			WRITE_ONCE(p->fxo_bits, bits);

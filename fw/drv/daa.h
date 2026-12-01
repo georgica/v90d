@@ -5,9 +5,9 @@
  * on EGPIO18 (BOARDS.md, "The HT813").
  *
  * What it does here: probe, the general set-up, a country's line
- * termination (the UK's for now), 16-bit linear PCM at a start count, the
- * line side powered; then hook switch and line status. Ringing, caller ID
- * and the hybrid are left for later.
+ * termination and hybrid (daa_cfg.country), 16-bit linear PCM at a start
+ * count, the line side powered; then hook switch and line status. Ring
+ * cadence and caller ID are left for later.
  *
  * Written for this project from the Si3050 data sheet, the register values
  * read on the unit, and the register values the stock firmware writes
@@ -21,7 +21,7 @@ enum {
     DAA_CTL1 = 1, DAA_CTL2 = 2, DAA_IRQEN = 3, DAA_IRQ = 4, DAA_DAACTL1 = 5,
     DAA_DAACTL2 = 6, DAA_SRC = 7, DAA_REV = 11, DAA_LCS = 12, DAA_LSREV = 13,
     DAA_INTL1 = 16, DAA_DCTERM = 26, DAA_LVS = 29, DAA_ACTERM = 30, DAA_DAACTL5 = 31,
-    DAA_PCM = 33, DAA_TXS_LO = 34, DAA_TXS_HI = 35, DAA_RXS_LO = 36, DAA_RXS_HI = 37,
+    DAA_PCM = 33, DAA_TXS_LO = 34, DAA_TXS_HI = 35, DAA_RXS_LO = 36, DAA_RXS_HI = 37, DAA_HYB1 = 45,
     DAA_THRESH = 44, DAA_SPARK = 59
 };
 /* DAA_DAACTL1 */
@@ -36,7 +36,13 @@ enum {
 #define DAA_PCME    0x20
 #define DAA_PCM_LINEAR (3u << 3)
 
-enum { DAA_UK = 0, DAA_USA = 1, DAA_TBR21 = 2 };
+/* Line profiles. DAA_FXS600 is for an FXS port of 600 ohm (an ATA, a
+ * PBX, v90d's own SLIC: the HT813's LINE jack cabled to its PHONE jack):
+ * 600 ohm AC termination and the hybrid that matches it. Measured on the
+ * unit against its own FXS: echo return loss 10.9 dB with the UK profile,
+ * 33.9 dB at 600 ohm, 40.3 dB at 600 ohm with this hybrid. The country
+ * profiles are for a real exchange line. */
+enum { DAA_UK = 0, DAA_USA = 1, DAA_TBR21 = 2, DAA_FXS600 = 3 };
 
 typedef struct {
     int      country;           /* DAA_UK ... */

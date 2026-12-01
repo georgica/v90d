@@ -109,10 +109,16 @@ the stock upload of `v90d-ht813fw.bin` renamed to `ht813fw.bin`:
 - The FXO (LINE jack) is a separate Si3050 with its line-side part (line-side
   ID 3), on the line's second chip select with its own reset on EGPIO18, as
   in the GPL tree; the same control octets as the ProSLIC. fw/rcS gives it
-  port 2's place as `/dev/v90fxo` on an HT813 (fw/drv/daa.c, the UK line
-  profile, 16-bit linear PCM in slot 1). With LINE cabled to the box's own
-  PHONE jack it goes off hook, and digits dialled through it reach v90d's
-  answering side. Nothing runs a modem on it yet.
+  port 2's place as `/dev/v90fxo` on an HT813 (fw/drv/daa.c, 16-bit linear
+  PCM in slot 1). With LINE cabled to the box's own PHONE jack it goes off
+  hook, and digits dialled through it reach v90d's answering side. Nothing
+  runs a modem on it yet.
+- The FXO's line profile is 600 ohm with the stock firmware's matching
+  hybrid (`DAA_FXS600`, fw/drv/daa.h), for a LINE jack cabled to an FXS
+  port: against the box's own FXS the UK complex impedance left an echo
+  only 10.9 dB down; 600 ohm gave 33.9 dB, with the hybrid 40.3 dB. The
+  country profiles (UK, USA, TBR21) are there for a real exchange line but
+  not selectable yet.
 
 ## The Obihai OBi200
 

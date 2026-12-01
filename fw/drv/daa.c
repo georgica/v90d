@@ -1,14 +1,16 @@
 /* The HT813's Si3050 FXO (daa.h). Written for this project; no vendor code. */
 #include "daa.h"
 
-/* per country: DC termination (DAA_DCTERM: DCV<<6 | MINI<<4 | ILIM<<1 | DCR),
- * AC termination (DAA_ACTERM's ACIM, low nibble), and whether the on-hook
- * speed / spark settings of the TBR21 group apply. Values as the data
- * sheet's country table gives them and as the stock firmware writes them. */
-static const struct { uint8_t dcterm, acim, ohs; } COUNTRY[] = {
-    [DAA_UK]    = { 0xC2, 5, 1 },   /* the UK's complex impedance, current limit on */
-    [DAA_USA]   = { 0xC0, 0, 0 },   /* 600 ohm */
-    [DAA_TBR21] = { 0xC2, 2, 1 },   /* CTR21's 270 + 750 // 150 nF, current limit on */
+/* per profile: DC termination (DAA_DCTERM: DCV<<6 | MINI<<4 | ILIM<<1 | DCR),
+ * AC termination (DAA_ACTERM's ACIM, low nibble), whether the on-hook
+ * speed / spark settings of the TBR21 group apply, and the hybrid's eight
+ * coefficients (registers 45..52; all 0 = none). Values as the data sheet's
+ * country table gives them and as the stock firmware writes them. */
+static const struct { uint8_t dcterm, acim, ohs, hyb[8]; } COUNTRY[] = {
+    [DAA_UK]     = { 0xC2, 5, 1, { 0 } },  /* the UK's complex impedance, current limit on */
+    [DAA_USA]    = { 0xC0, 0, 0, { 0 } },  /* 600 ohm */
+    [DAA_TBR21]  = { 0xC2, 2, 1, { 0 } },  /* CTR21's 270 + 750 // 150 nF, current limit on */
+    [DAA_FXS600] = { 0xC2, 0, 1, { 0x00, 0xFE, 0x00, 0x01, 0xFF, 0x01, 0x00, 0x00 } },  /* daa.h */
 };
 
 int daa_present(const ps_bus *b)
@@ -27,6 +29,7 @@ int daa_present(const ps_bus *b)
 int daa_setup(const ps_bus *b, const daa_cfg *cfg)
 {
     unsigned c = (unsigned)cfg->country < sizeof COUNTRY / sizeof *COUNTRY ? (unsigned)cfg->country : DAA_UK;
+    int i;
 
     if (!daa_present(b)) return DAA_E_ABSENT;
     /* general: interrupts off, ring detect and receive on, 8 kHz */
@@ -41,6 +44,7 @@ int daa_setup(const ps_bus *b, const daa_cfg *cfg)
     /* the line termination */
     ps_wr(b, DAA_DCTERM, COUNTRY[c].dcterm);
     ps_wr(b, DAA_ACTERM, (uint8_t)(0x10 | COUNTRY[c].acim));
+    for (i = 0; i < 8; i++) ps_wr(b, (uint8_t)(DAA_HYB1 + i), COUNTRY[c].hyb[i]);
     /* PCM: the start counts with PCM off, then 16-bit linear, enabled */
     ps_wr(b, DAA_PCM, 0x00);
     ps_wr(b, DAA_TXS_LO, (uint8_t)cfg->slot); ps_wr(b, DAA_TXS_HI, (uint8_t)((cfg->slot >> 8) & 0x03));
