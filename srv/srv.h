@@ -91,9 +91,7 @@ typedef struct {
     char       link_game[3];                /* matchmaking: the two-character game id */
     console_t  console;         /* service = dreamcast: the packets on their way out */
     srv_svc_fn svc_known;       /* Netstalgia's numbers of services, NULL = none */
-    int        protoweb_ok;     /* the box has the archive gateway: SRV_PROTOWEB answers */
-    int        lan_mss;         /* TCP MSS cap from the LAN's MTU (srv_set_lan_mtu); 0 = none */
-    uint8_t    entropy[32]; size_t entropy_n;   /* srv_set_entropy: for the next call's PPP */
+    int        protoweb_ok;     /* the box has the archive gateway: SRV_PROTOWEB answers */    uint8_t    entropy[32]; size_t entropy_n;   /* srv_set_entropy: for the next call's PPP */
     int        protoweb;        /* the call in progress came in on SRV_PROTOWEB */
     int        webtv;           /* the call in progress is a WebTV box's (srv_webtv) */
     uint8_t    pkt[1500];
@@ -181,12 +179,7 @@ int     srv_svc_number(const srv_t *s, const char *dialed);
  * FTP and names of the archive (the daemon's archive mode, for that call
  * alone). Only when the daemon says it has the archive gateway (on = 1).
  * srv_protoweb() is 1 while such a call is in progress. */
-void    srv_set_protoweb(srv_t *s, int on);
-/* The MTU of the box's LAN port: under 1500 (an OBi200, whose switch drops
- * full-size frames), every call's TCP is held to it less 40 (ppp mss_max);
- * 1500 or more, or unknown (<= 0), adds no cap. From the next call. */
-void    srv_set_lan_mtu(srv_t *s, int mtu);
-/* A WebTV port ([line] service = webtv): every call, whatever number it
+void    srv_set_protoweb(srv_t *s, int on);/* A WebTV port ([line] service = webtv): every call, whatever number it
  * dialled (the SRV_WEBTV* numbers, with or without a 1, end the dialling at
  * once; any other after the pause), is the box's: the dial-up connection
  * with PAP asked for and any name and password taken (its own built-in

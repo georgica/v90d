@@ -72,9 +72,7 @@ int srv_svc_number(const srv_t *s, const char *dialed)
     return 0;
 }
 
-void srv_set_protoweb(srv_t *s, int on) { s->protoweb_ok = on != 0; }
-void srv_set_lan_mtu(srv_t *s, int mtu) { s->lan_mss = mtu > 40 && mtu < 1500 ? mtu - 40 : 0; }
-void srv_set_entropy(srv_t *s, const uint8_t *b, size_t n)
+void srv_set_protoweb(srv_t *s, int on) { s->protoweb_ok = on != 0; }void srv_set_entropy(srv_t *s, const uint8_t *b, size_t n)
 {
     if (n > sizeof s->entropy) n = sizeof s->entropy;
     memcpy(s->entropy, b, n); s->entropy_n = n;
@@ -650,9 +648,7 @@ static void call_start(srv_t *s)
     /* the callers' name server: the box (dnsrelay.h), or the servers themselves */
     if (c->dns_relay) { d.ppp.dns1 = c->ppp_local; d.ppp.dns2 = 0; }
     else { d.ppp.dns1 = c->dns[0]; d.ppp.dns2 = c->dns[1]; }
-    d.ppp.mru = (uint16_t)c->mru;
-    d.ppp.mss_max = (uint16_t)s->lan_mss;
-    /* LCP echo keepalive; never for a WebTV box, which answers no
+    d.ppp.mru = (uint16_t)c->mru;    /* LCP echo keepalive; never for a WebTV box, which answers no
      * Echo-Request (a lost line still ends the call through the modem) */
     d.ppp.echo_interval_ms = s->webtv ? 0 : (uint32_t)c->echo_interval * 1000u;
     /* [ppp] compression: CCP with Deflate and MPPC; off, CCP only for a
