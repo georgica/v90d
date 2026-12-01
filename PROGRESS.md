@@ -3463,3 +3463,16 @@ data mode. The fixes from the review have not been run on a box.
   switch moved out of main.c).
 - Tests: srv test_retrain_whose (the caller's, too many receive errors, the
   new cause, an unknown one).
+
+## 0.14.5: the HT802 V1.5A (2026-12-01, with libv90modem 0.7.8)
+
+- **HT802 V1.5A** (part `9610003715A`, issue #48): the loader starts v90d on
+  it. Its owner flashed v0.14.5-rc1: the box came up, port 1 answered, and a
+  V.90 call reached data mode in 9.5 s. The board has the V1.6A's layout
+  (one dual-channel Si3226x by the jacks, two DC-DC coils). That first call
+  dialled the Neverwinter Nights number, a raw service with no PPP, so
+  Windows' error 721 there is expected, not the board.
+- Release: a pre-release tag `vX.Y.Z-rcN` now builds its images (the
+  workflow strips `-rcN` before comparing with fw/VERSION, which stays
+  numeric for the stock image header; PR #50).
+- Tests: loader (the V1.5A part number boots).
