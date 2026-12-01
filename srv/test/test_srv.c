@@ -2159,6 +2159,17 @@ static void test_vj_text(void)
     CHECK(srv_vj_text(NULL, b, sizeof b) == 0);
 }
 
+/* who began a retrain or renegotiation, as the call's log says it
+ * (srv_retrain_whose), from libv90modem's V90M_CAUSE_* */
+static void test_retrain_whose(void)
+{
+    CHECK(strcmp(srv_retrain_whose(V90M_CAUSE_FAR), " begun by the caller") == 0);
+    CHECK(strcmp(srv_retrain_whose(V90M_CAUSE_RX_ERRORS), " begun by us: too many receive errors") == 0);
+    CHECK(strcmp(srv_retrain_whose(V90M_CAUSE_RX_FRAMES),
+                 " begun by us: out of step with the caller's data frames") == 0);
+    CHECK(strcmp(srv_retrain_whose(-1), "") == 0);           /* unknown: nothing */
+}
+
 /* the line of a call's log that says how a call that reached data mode
  * ended (srv_data_end_text), from libv90modem's v90m_data_end */
 static void test_data_end_text(void)
@@ -2453,6 +2464,7 @@ int main(void)
     test_heavy_guard();
     test_k56_text();
     test_qc_text();
+    test_retrain_whose();
     test_data_end_text();
     test_vj_text();
     test_mppe_note();

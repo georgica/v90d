@@ -200,6 +200,19 @@ static void tenths(char *b, size_t n, int v)
     snprintf(b, n, "%s%d.%d", v < 0 ? "-" : "", a / 10, a % 10);
 }
 
+const char *srv_retrain_whose(int cause)
+{
+    switch (cause) {
+    case V90M_CAUSE_FAR:       return " begun by the caller";
+    case V90M_CAUSE_OURS:      return " begun by us";
+    case V90M_CAUSE_RX_ERRORS: return " begun by us: too many receive errors";
+    case V90M_CAUSE_RX_LOST:   return " begun by us: the caller's signal lost";
+    case V90M_CAUSE_HOST:      return " begun by us: asked by v90d";
+    case V90M_CAUSE_RX_FRAMES: return " begun by us: out of step with the caller's data frames";
+    default:                   return "";
+    }
+}
+
 size_t srv_data_end_text(const v90m_data_end *e, char *buf, size_t n)
 {
     char where[200] = "", snr[16], lvl[16];

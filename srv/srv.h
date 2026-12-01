@@ -210,6 +210,9 @@ size_t  srv_qc_text(const v90m_qc *q, char *buf, size_t n);
  * on, its start-up failed, or the modulation does not report; or e is
  * NULL); otherwise the length, cut to fit n. */
 size_t  srv_data_end_text(const v90m_data_end *e, char *buf, size_t n);
+/* who began a retrain or renegotiation (a V90M_CAUSE_*), as the log says
+ * it after "a retrain": " begun by ..." or "" for a cause it does not know */
+const char *srv_retrain_whose(int cause);
 /* The Van Jacobson header compression line of a call's log: each way, the
  * TCP packets sent compressed of all sent with a slot, and the slots; the
  * packets dropped. "" and 0 when it was agreed neither way. */
