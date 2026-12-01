@@ -474,10 +474,21 @@ static void call_ended(dialout_t *d)
     idle(d, d->state == DIALOUT_HANGUP && !d->gave_up ? R_OK : R_NOCARRIER);
 }
 
+int16_t dialout_dcblock(int64_t *dc, int16_t rx)
+{
+    int32_t v, o;
+    *dc += ((int64_t)rx * 65536 - *dc) / 2048;
+    o = (int32_t)(*dc >= 0 ? (*dc + 32768) / 65536 : -((-*dc + 32768) / 65536));     /* to the nearest */
+    v = rx - o;
+    return (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+}
+
 uint8_t dialout_tick(dialout_t *d, int line, int16_t rx)
 {
     int16_t lin = 0;
     uint8_t tx;
+
+    rx = dialout_dcblock(&d->dc, rx);           /* the line interface's offset out (dialout.h) */
 
     d->st_n++;
     if (d->idle_n < 0x7FFFFFFF) d->idle_n++;

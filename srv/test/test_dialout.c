@@ -2,7 +2,8 @@
  * host, dial tone, DTMF (checked with the telephony layer's own receiver),
  * then libv90modem's answering modem over its 2-wire line model answers;
  * CONNECT, data both ways, +++, ATH. And what goes wrong: no dial tone, no
- * line, no carrier, a key while dialling, DTR. */
+ * line, no carrier, a key while dialling, DTR. And the line interface's DC taken out
+ * of what it hears (dialout_dcblock). */
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -275,8 +276,40 @@ static void test_commands(void)
     }
 }
 
+/* the line interface's offset out (dialout_dcblock): the HT813's Si3050
+ * gives -20 on a quiet line, -190 with its 5 Hz high-pass */
+static void test_dcblock(void)
+{
+    int64_t dc = 0;
+    long n;
+    double m = 0, p_in = 0, p_out = 0;
+    int16_t v = 0;
+    printf("  the line's DC out:\n");
+    /* a quiet line at -20: nothing left within a second */
+    for (n = 0; n < FS; n++) v = dialout_dcblock(&dc, -20);
+    printf("    -20 for 1 s: %d\n", v);
+    CHECK_EQ_I(v, 0);
+    /* -190 under a 300 Hz tone: the mean goes, the tone stays */
+    dc = 0;
+    for (n = 0; n < 3 * FS; n++) {
+        double x = 2000 * sin(2 * M_PI * 300 * n / FS);
+        v = dialout_dcblock(&dc, (int16_t)lrint(x - 190));
+        if (n >= 2 * FS) { m += v; p_in += x * x; p_out += (double)v * v; }
+    }
+    m /= FS;
+    printf("    -190 under a 300 Hz tone, the third second: mean %.2f, the tone %.3f dB\n", m, 10 * log10(p_out / p_in));
+    CHECK(fabs(m) < 1);
+    CHECK(fabs(10 * log10(p_out / p_in)) < 0.01);
+    /* full scale either way stays in range */
+    dc = (int64_t)200 * 65536;
+    CHECK_EQ_I(dialout_dcblock(&dc, -32768), -32768);
+    dc = (int64_t)-200 * 65536;
+    CHECK_EQ_I(dialout_dcblock(&dc, 32767), 32767);
+}
+
 int main(void)
 {
+    test_dcblock();
     test_commands();
     test_failures();
     test_connect_and_data();

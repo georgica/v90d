@@ -92,8 +92,19 @@ typedef struct {
     /* ringing */
     int         ring_was, rings;
     uint32_t    ring_quiet;     /* samples since the line last rang */
+    int64_t     dc;             /* the line's DC, Q16 (dialout_dcblock) */
 } dialout_t;
 
+/* The A/D's offset out of a received sample, before anything hears it: a
+ * one pole high-pass at 0.62 Hz (2^-11 a sample), state *dc (Q16, 0 to
+ * start), settled within a second of a change. A phone line passes
+ * nothing near DC, so whatever DC the samples have is the line
+ * interface's own: the HT813's Si3050 gives some -20 (-190, drifting, with
+ * its 5 Hz receive high-pass in place of the 200 Hz one), and a V.90
+ * receiver, whose equaliser has a large gain near DC to undo the line's
+ * high-passes, turns that into a constant error that no tap takes out
+ * (V.90 at 30666 bit/s at best on that line; 37333 to 42666 without it). */
+int16_t dialout_dcblock(int64_t *dc, int16_t rx);
 /* base: the modem settings (modulations, law, levels, V.42); dialout sets
  * originate, raw_rx and its context per call. out: octets for the host.
  * log (may be NULL): one line per event worth a log. */
