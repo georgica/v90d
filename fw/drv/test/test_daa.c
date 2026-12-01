@@ -29,6 +29,7 @@ static void test_setup_uk(void)
     CHECK_EQ_I(C.reg[DAA_DCTERM], 0xC2);
     CHECK_EQ_I(C.reg[DAA_ACTERM], 0x15);
     CHECK_EQ_I(C.reg[DAA_DAACTL5], 0x2B);
+    CHECK(C.reg[DAA_RNGVAL] & DAA_RNGV);                      /* rings validated: a reversal is not one */
     CHECK_EQ_I(C.reg[DAA_PCM], 0x38);           /* 16-bit linear, enabled */
     CHECK_EQ_I(C.reg[DAA_TXS_LO], 16); CHECK_EQ_I(C.reg[DAA_RXS_LO], 16);
     CHECK_EQ_I(C.reg[DAA_TXS_HI], 0); CHECK_EQ_I(C.reg[DAA_RXS_HI], 0);

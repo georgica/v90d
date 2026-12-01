@@ -41,6 +41,8 @@ int daa_setup(const ps_bus *b, const daa_cfg *cfg)
     ps_wr(b, DAA_DAACTL5, 0x22 | (COUNTRY[c].ohs ? 0x09 : 0x01));
     ps_wr(b, DAA_THRESH, 0x01);
     ps_wr(b, DAA_SPARK, 0x00);
+    /* a battery reversal (an FXS hanging up) is not a ring */
+    ps_wr(b, DAA_RNGVAL, (uint8_t)(ps_rd(b, DAA_RNGVAL) | DAA_RNGV));
     /* the line termination */
     ps_wr(b, DAA_DCTERM, COUNTRY[c].dcterm);
     ps_wr(b, DAA_ACTERM, (uint8_t)(0x10 | COUNTRY[c].acim));

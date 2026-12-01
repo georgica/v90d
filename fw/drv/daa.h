@@ -5,7 +5,7 @@
  * on EGPIO18 (BOARDS.md, "The HT813").
  *
  * What it does here: probe, the general set-up, a country's line
- * termination and hybrid (daa_cfg.country), 16-bit linear PCM at a start
+ * termination and hybrid (daa_cfg.country), ring validation, 16-bit linear PCM at a start
  * count, the line side powered; then hook switch and line status. Ring
  * cadence and caller ID are left for later.
  *
@@ -22,7 +22,7 @@ enum {
     DAA_DAACTL2 = 6, DAA_SRC = 7, DAA_REV = 11, DAA_LCS = 12, DAA_LSREV = 13,
     DAA_INTL1 = 16, DAA_DCTERM = 26, DAA_LVS = 29, DAA_ACTERM = 30, DAA_DAACTL5 = 31,
     DAA_PCM = 33, DAA_TXS_LO = 34, DAA_TXS_HI = 35, DAA_RXS_LO = 36, DAA_RXS_HI = 37, DAA_HYB1 = 45,
-    DAA_THRESH = 44, DAA_SPARK = 59
+    DAA_RNGVAL = 24, DAA_THRESH = 44, DAA_SPARK = 59
 };
 /* DAA_DAACTL1 */
 #define DAA_OH      0x01        /* off hook */
@@ -32,6 +32,10 @@ enum {
 /* DAA_IRQ: interrupt sources, set whatever the mask; cleared by writing 0 */
 #define DAA_RDTI    0x01        /* ring */
 #define DAA_POLI    0x80        /* polarity reversal */
+/* DAA_RNGVAL */
+#define DAA_RNGV    0x80        /* ring validation: only a ringing-frequency signal
+                                   of some length is a ring (registers 22..24's
+                                   reset limits), not a polarity reversal */
 /* DAA_PCM */
 #define DAA_PCME    0x20
 #define DAA_PCM_LINEAR (3u << 3)

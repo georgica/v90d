@@ -718,7 +718,7 @@ static int fxo_thread(void *data)
 	struct v90port *p = data;
 	struct v90line *l = p->l;
 	daa_cfg cfg = { DAA_FXS600, 16 };	/* its LINE jack goes to an FXS port (daa.h) */
-	unsigned long rev_until = jiffies;
+	unsigned long rev_until = jiffies, hook_at = jiffies;
 	int fails = 0, hook = 0, tick = 0;
 
 	/* jiffies starts five minutes short of its wrap: a mark left at 0
@@ -757,6 +757,7 @@ static int fxo_thread(void *data)
 		if (want != hook) {
 			daa_hook(&p->bus, want);
 			hook = want;
+			hook_at = jiffies;
 			pump_restart(p, hook);
 			dev_info(l->dev, "FXO: %s hook\n", hook ? "off" : "on");
 		}
@@ -764,7 +765,11 @@ static int fxo_thread(void *data)
 			slic_debug(p);
 		if (++tick % 5 == 0) {		/* every 50 ms */
 			daa_poll(&p->bus, &p->fxo_st);
-			if (p->fxo_st.ring)
+			/* no ring in the second after a hook change, nor with
+			 * a reversal: the far end's battery moving as a call
+			 * ends is not a ring (the part validates rings too) */
+			if (p->fxo_st.ring && !p->fxo_st.polarity &&
+			    time_after(jiffies, hook_at + HZ))
 				p->fxo_ring_until = jiffies + HZ;
 			if (p->fxo_st.polarity)
 				rev_until = jiffies + HZ;
