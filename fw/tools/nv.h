@@ -39,7 +39,7 @@
 /* the HT80x models, each with its own image. An image names itself
  * "v90d MODEL VERSION" (mkuimage.py); nv_uimage_check takes any of these
  * models, and `upgrade` writes only the one that matches this box (nvboot). */
-#define NV_MODELS     { "ht802", "ht801" }
+#define NV_MODELS     { "ht802", "ht801", "ht813" }
 
 enum { NV_OK = 0, NV_E_IO = -1, NV_E_RANGE = -2, NV_E_VERIFY = -3 };
 

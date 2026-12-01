@@ -25,6 +25,7 @@ stock as before.
 | HT801 | V1.1C | `9610003611C` | DVF99 (same device tree) | 1 | 1 × Si3217x (factory data) | **Accepted by the loader, untested** |
 | HT801 | V1.1A | `9610003611A` | DSPG DVF9918 (measured) | 1 | 1 × Si3217x (measured) | **Runs v90d from flash** (loader, network with IPv6, web, one FXS port; no dial-up call through it yet) |
 | HT801 | V2.x | not yet known | DVF9918 (expected) | 1 | 1 × Si3217x (expected) | **Expected, untested** |
+| HT813 | not yet known | `9610006311A` | DVF99 (measured) | 1 (and 1 FXO, not driven) | 1 × Si3217x rev C (measured) | **Runs v90d from flash, bring-up** (loader, network on the LAN port, web, SLIC up; no line voltage at the phone jack yet; see below) |
 | HT802V2 | V2.0A | `9610009420A` | Rockchip RK3308H | 2 | Si32283 ProSLIC | **Rockchip; under investigation** |
 | Obihai OBi200 | 1.4 | (none) | Marvell FFxAV (88E7251 family), ARM926 | 1 | 1 × Si3226x (channel 0 wired) | **Tested** |
 | Obihai OBi202 | not yet seen | (none) | the same platform (expected) | 2 | 1 × Si3226x, both channels (expected) | **Not yet: needs work** |
@@ -69,6 +70,35 @@ no part in them. See "The Obihai OBi200" below.
   Whether v90d can still be booted another way (over the RK3308 MaskROM, or by
   writing kernel and rootfs under the signed U-Boot) is an open question
   (below), not yet decided either way.
+
+## The HT813 (bring-up)
+
+The HT813 has one FXS port, one FXO (LINE) port and two Ethernet ports (WAN
+and LAN). Its stock firmware 1.0.19.6 is the HT80x platform: the same
+container format and key, U-Boot, partition map and kernel. Its files carry
+model key 0xFD23, hardware bits 0x007F, mask 0, generation 0 and no cpu text,
+and `make -C fw release` builds `v90d-ht813fw.bin` that way. It is not in the
+published release yet.
+
+Seen on one unit (label 961-00063-11A004, factory text `9610006311A`), from
+the stock upload of `v90d-ht813fw.bin` renamed to `ht813fw.bin`:
+
+- The stock upgrader takes the file and the loader starts v90d; the start is
+  confirmed by the network.
+- Our one Ethernet controller (the HT80x device tree) is the **LAN** port,
+  the left one next to the DC input (stock's `eth0`). WAN (stock's `eth1`) is
+  not driven.
+- 32 MB RAM, Winbond W25Q128FV, the generic PHY at address 0, 100/Full.
+- The SLIC: id 0xB2 (Si3217x rev C) on the first chip select, up with a
+  59.0 V battery; nothing answers on the second.
+- **No line voltage at the phone jack** although the SLIC is up. The stock
+  driver knows a `relay-gpio` ("FXS relay") that our device tree does not
+  drive; the likely cause is that relay, at rest, joining the phone jack to
+  the LINE jack instead of the SLIC. To be confirmed from the board's own
+  device tree (factory partition, flash 0x8000).
+- The FXO is not driven. The stock driver turns a DAA on through register 74
+  of an Si32178 (a Si3217x with an FXO side), or uses a separate Si3050 on
+  older board versions; which one this unit has is not known yet.
 
 ## The Obihai OBi200
 
