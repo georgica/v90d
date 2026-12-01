@@ -73,6 +73,7 @@ int srv_svc_number(const srv_t *s, const char *dialed)
 }
 
 void srv_set_protoweb(srv_t *s, int on) { s->protoweb_ok = on != 0; }
+void srv_set_lan_mtu(srv_t *s, int mtu) { s->lan_mss = mtu > 40 && mtu < 1500 ? mtu - 40 : 0; }
 void srv_set_entropy(srv_t *s, const uint8_t *b, size_t n)
 {
     if (n > sizeof s->entropy) n = sizeof s->entropy;
@@ -223,14 +224,15 @@ size_t srv_mtu_note(const ppp_status_t *ps, char *buf, size_t n)
     buf[0] = 0;
     if (!ps) return 0;
     k = &ps->counters;
-    if (ps->peer_mru >= 1500 && ps->our_mru >= 1500 && !k->mss_clamped && !k->tx_too_big) return 0;
-    r = snprintf(buf, n, "packet size: the caller takes %u octets, we take %u", ps->peer_mru, ps->our_mru);
+    /* the MRUs as agreed during the call (the live ones are back to 1500) */
+    if (!k->peer_mru && !k->our_mru && !k->mss_clamped && !k->tx_too_big) return 0;
+    if (k->peer_mru >= 1500 && k->our_mru >= 1500 && !k->mss_clamped && !k->tx_too_big) return 0;
+    r = snprintf(buf, n, "packet size: the caller takes %u octets, we take %u", k->peer_mru, k->our_mru);
     at = r < 0 ? 0 : (size_t)r;
     if (k->mss_clamped && at < n) {
-        m = ps->peer_mru < ps->our_mru ? ps->peer_mru : ps->our_mru;
-        if (k->mppe_keybits) m -= PPP_MPPE_OVERHEAD;
+        m = k->mss;
         r = snprintf(buf + at, n - at, "; %lu TCP connections held to %u octets a segment",
-                     (unsigned long)k->mss_clamped, m > 40 ? m - 40 : 0);
+                     (unsigned long)k->mss_clamped, m);
         at += r < 0 ? 0 : (size_t)r;
     }
     if (k->tx_too_big && at < n) {
@@ -649,6 +651,7 @@ static void call_start(srv_t *s)
     if (c->dns_relay) { d.ppp.dns1 = c->ppp_local; d.ppp.dns2 = 0; }
     else { d.ppp.dns1 = c->dns[0]; d.ppp.dns2 = c->dns[1]; }
     d.ppp.mru = (uint16_t)c->mru;
+    d.ppp.mss_max = (uint16_t)s->lan_mss;
     /* LCP echo keepalive; never for a WebTV box, which answers no
      * Echo-Request (a lost line still ends the call through the modem) */
     d.ppp.echo_interval_ms = s->webtv ? 0 : (uint32_t)c->echo_interval * 1000u;

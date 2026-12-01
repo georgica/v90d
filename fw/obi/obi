@@ -98,6 +98,12 @@ fi
 eval "$(/usr/sbin/v90d -c $CONF -p)" || LAN_MODE=dhcp
 ifconfig lo 127.0.0.1 up
 ifconfig $LAN 0.0.0.0 allmulti up
+# The switch tags every frame it hands the CPU port (EtherType DSA, 8
+# octets) and drops one that comes out over 1522 octets: a full 1500-octet
+# packet from the internet never arrives (a page's large TCP segments
+# vanished, pings and small replies came through). 1496 here is the largest
+# that fits; v90d reads it and holds every call's TCP to 1456 a segment.
+ifconfig $LAN mtu 1496 2>/dev/null || say "cannot set the LAN MTU"
 # [network] ipv6 = off: no IPv6 on the LAN port (the kernel would take an
 # address from any router advertisement). Under a kernel without IPv6 there
 # is nothing to turn off.

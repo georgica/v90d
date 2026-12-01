@@ -58,6 +58,8 @@
 #include <sys/stat.h>
 #include <netdb.h>
 #include <sys/socket.h>
+#include <sys/ioctl.h>
+#include <net/if.h>
 #include <netinet/in.h>
 #include "srv.h"
 #include "httpd.h"
@@ -564,6 +566,19 @@ static void log_last_call(int port)
 
 /* fresh randomness for port p's next call (its PPP challenges and magic
  * numbers): /dev/urandom does not block once the system has started */
+/* the LAN port's MTU, 0 when it cannot be read */
+static int lan_mtu(void)
+{
+    struct ifreq ifr;
+    int s = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0), mtu = 0;
+    if (s < 0) return 0;
+    memset(&ifr, 0, sizeof ifr);
+    strncpy(ifr.ifr_name, lan_if, IFNAMSIZ - 1);
+    if (ioctl(s, SIOCGIFMTU, &ifr) == 0) mtu = ifr.ifr_mtu;
+    close(s);
+    return mtu;
+}
+
 static void feed_entropy(int p)
 {
     static int fd = -2; uint8_t b[32]; ssize_t r;
@@ -710,6 +725,7 @@ int main(int argc, char **argv)
         srv_set_originate(&S[p], originate);
         srv_set_ppp_trace(&S[p], ppp_trace_log);
         srv_set_heavy_slot(&S[p], &heavy_inflight);   /* one heavy call (x2 or K56flex) at a time across the ports */
+        srv_set_lan_mtu(&S[p], lan_mtu());            /* under 1500 (an OBi200): TCP held to it */
         if ((size_t)p < strlen(rx_formats)) {
             if (line_set_linear(&line[p], rx_formats[p] == 'l') < 0)
                 logf_(CFG_LOG_WARN, "line %s: cannot set the receive format: %s", line_spec[p], strerror(errno));
