@@ -156,9 +156,10 @@ Set a port's service to **WebTV** (Line page, or `service = webtv`) and plug
 a **WebTV or MSN TV box** into it. Every call on that port is the box's,
 whatever number it dials; its own numbers, **800 932 8800**
 (1-800-WEBTV-00), **800 613 8199** and **484 820 1337** (with or without
-the 1), answer at once, any other after a 3 second pause. On 800 613 8199,
-the toll-free number a box with no TellyScript dials, the call is offered
-V.34 at most, as such a box hangs up above 33.6K. On V.34 the box is sent
+the 1), answer at once, any other after a 3 second pause. On the two 800
+numbers the call is offered V.34 at most (800 613 8199 is the toll-free
+number a box with no TellyScript dials, and such a box hangs up above
+33.6K); 484 820 1337, the 56K number, gets the port's own modulations. On V.34 the box is sent
 no faster than its own line probe projected (its modem sometimes asks for
 more and then fails error control); the log shows both rates after the
 call. A box whose call-waiting detection is on can hang up after a short

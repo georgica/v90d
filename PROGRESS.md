@@ -3472,7 +3472,11 @@ data mode. The fixes from the review have not been run on a box.
   (one dual-channel Si3226x by the jacks, two DC-DC coils). That first call
   dialled the Neverwinter Nights number, a raw service with no PPP, so
   Windows' error 721 there is expected, not the board.
+- WebTV: on a WebTV port, 800 932 8800 (1-800-WEBTV-00) is now offered
+  V.34 at most, like 800 613 8199; 484 820 1337, the 56K number, keeps the
+  port's own modulations (the owner's call).
 - Release: a pre-release tag `vX.Y.Z-rcN` now builds its images (the
   workflow strips `-rcN` before comparing with fw/VERSION, which stays
   numeric for the stock image header; PR #50).
-- Tests: loader (the V1.5A part number boots).
+- Tests: loader (the V1.5A part number boots); srv test_webtv (both 800
+  numbers: no V.90, V.92, x2 or K56flex, the heavy slot not taken).

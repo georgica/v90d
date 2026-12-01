@@ -186,7 +186,8 @@ void    srv_set_protoweb(srv_t *s, int on);
  * once; any other after the pause), is the box's: the dial-up connection
  * with PAP asked for and any name and password taken (its own built-in
  * login), no encryption and no terminal menu, whatever [ppp] and
- * [services] menu say; on SRV_WEBTV_TF no V.90, V.92, x2 or K56flex. 1
+ * [services] menu say; on SRV_WEBTV and SRV_WEBTV_TF (the 800 numbers) no
+ * V.90, V.92, x2 or K56flex (on SRV_WEBTV_56 the port's own). 1
  * while such a call is in progress (the daemon then sends its WebTV
  * service to the WebTV server, [services] webtv_server). */
 int     srv_webtv(const srv_t *s);
