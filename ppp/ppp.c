@@ -2831,7 +2831,9 @@ unsigned ppp_link_mss(const ppp_t *p)
 {
     unsigned m = p->peer_mru < p->mru ? p->peer_mru : p->mru;
     if (p->tx_alg == PPP_COMP_MPPE || p->rx_alg == PPP_COMP_MPPE) m -= PPP_MPPE_OVERHEAD;
-    return m > 40 ? m - 40 : 0;
+    m = m > 40 ? m - 40 : 0;
+    if (p->cfg.mss_max && m > p->cfg.mss_max) m = p->cfg.mss_max;
+    return m;
 }
 
 /* a SYN either way: its MSS lowered to fit the link, in buf (a copy when the

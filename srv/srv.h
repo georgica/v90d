@@ -212,6 +212,11 @@ size_t  srv_data_end_text(const v90m_data_end *e, char *buf, size_t n);
 /* who began a retrain or renegotiation (a V90M_CAUSE_*), as the log says
  * it after "a retrain": " begun by ..." or "" for a cause it does not know */
 const char *srv_retrain_whose(int cause);
+/* The MTU of a port's tunnel to the kernel: its MRU, less MPPE's 4 octets
+ * when the port may encrypt (any login: MS-CHAPv2 lets the caller ask), so
+ * an encrypted frame always fits. Every call's TCP MSS is held to it less
+ * 40, so no server sends a segment the tunnel would turn away. */
+int     srv_tun_mtu(const cfg_t *c);
 /* the packet sizes of a call for its log: each side's MRU, the TCP SYNs
  * clamped to fit (ppp_mss_clamp) and the packets too big for the caller;
  * "" (0) when both took 1500 and nothing was clamped or dropped */

@@ -2183,6 +2183,36 @@ static void test_mtu_note(void)
 
 /* who began a retrain or renegotiation, as the call's log says it
  * (srv_retrain_whose), from libv90modem's V90M_CAUSE_* */
+/* The tunnel's MTU is the MRU, less MPPE's 4 octets on a port that may
+ * encrypt (any login), and every call's TCP is held to it less 40: a call
+ * that does not encrypt on such a port used to say MSS 1460 and get 1500-
+ * octet packets the tunnel turned away, with only an ICMP that some servers
+ * never act on (srv_tun_mtu) */
+static void test_tun_mss(void)
+{
+    cfg_t c;
+    base_cfg(&c);
+    c.mru = 1500;
+    c.auth = CFG_AUTH_CHAP;
+    CHECK_EQ_I(srv_tun_mtu(&c), 1496);
+    line_init();
+    srv_init(&S, &c, 31, lan_rx, NULL);
+    srv_set_clock(&S, 1000000000u);
+    run_ms(300);
+    place_call("5551234", 9000);
+    CHECK_EQ_I(S.dce.cfg.ppp.mss_max, 1456);
+    hang_up();
+    c.auth = CFG_AUTH_NONE;
+    CHECK_EQ_I(srv_tun_mtu(&c), 1500);
+    line_init();
+    srv_init(&S, &c, 31, lan_rx, NULL);
+    srv_set_clock(&S, 1000000000u);
+    run_ms(300);
+    place_call("5551234", 9000);
+    CHECK_EQ_I(S.dce.cfg.ppp.mss_max, 1460);
+    hang_up();
+}
+
 static void test_retrain_whose(void)
 {
     CHECK(strcmp(srv_retrain_whose(V90M_CAUSE_FAR), " begun by the caller") == 0);
@@ -2490,6 +2520,7 @@ int main(void)
     test_k56_text();
     test_qc_text();
     test_retrain_whose();
+    test_tun_mss();
     test_mtu_note();
     test_data_end_text();
     test_vj_text();

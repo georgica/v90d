@@ -639,7 +639,7 @@ static void net_apply(void)
          * left a window: a child just forked (a lease script, say) holds
          * the old descriptor until it execs, and the new device is "busy" */
         if (tun_fd[i] >= 0 && tun_readdress(tun_name[i], c->ppp_local, c->ppp_peer,
-                                            c->mru - (c->auth != CFG_AUTH_NONE ? PPP_MPPE_OVERHEAD : 0)) == 0) {
+                                            srv_tun_mtu(c)) == 0) {
             logf_(CFG_LOG_INFO, "%s up: %s -> %s", tun_name[i], ip_str(c->ppp_local, a), ip_str(c->ppp_peer, b));
             continue;
         }
@@ -650,7 +650,7 @@ static void net_apply(void)
          * smaller MTU the kernel answers "fragmentation needed" instead of
          * the PPP layer dropping a full-size packet */
         tun_fd[i] = tun_open(tun_name[i], c->ppp_local, c->ppp_peer,
-                             c->mru - (c->auth != CFG_AUTH_NONE ? PPP_MPPE_OVERHEAD : 0));
+                             srv_tun_mtu(c));
         if (tun_fd[i] < 0) logf_(CFG_LOG_ERROR, "cannot set up %s: %s (callers will get PPP but no network)", tun_name[i], strerror(errno));
         else logf_(CFG_LOG_INFO, "%s up: %s -> %s", tun_name[i], ip_str(c->ppp_local, a), ip_str(c->ppp_peer, b));
     }

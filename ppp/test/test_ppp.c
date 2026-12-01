@@ -1542,6 +1542,32 @@ static void test_mss_link(void)
     CHECK_EQ_I(status()->counters.mss, 256);
 }
 
+/* a cap of the caller's own (the tunnel's MTU less 40): a port that may
+ * encrypt has a tunnel 4 octets short of the MRU, so with no MPPE on the
+ * call and both MRUs 1500, SYNs are still held to 1456 */
+static void test_mss_cap(void)
+{
+    ppp_config_t c;
+    frame_t *f;
+    const uint8_t mss1460[] = { 2, 4, 0x05, 0xb4 };
+    uint8_t ip[80];
+    size_t n;
+
+    base_cfg(&c);
+    c.mss_max = 1456;
+    start(&c);
+    to_network(NULL, 0);
+    ipcp_up();
+    CHECK_EQ_I(status()->peer_mru, 1500);
+    CHECK_EQ_I(ppp_link_mss(&S), 1456);
+    n = make_tcp(ip, 0x12, mss1460, sizeof mss1460);
+    CHECK_EQ_I(ppp_send_ip(&S, ip, n), 0);
+    pull();
+    f = find(PPP_PROTO_IP, 0);
+    CHECK(f && (f->d[42] << 8 | f->d[43]) == 1456 && tcp_verify(f->d, n) == 0);
+    CHECK_EQ_I(status()->counters.mss_clamped, 1);
+}
+
 static void test_compression_and_accm(void)
 {
     ppp_config_t c;
@@ -2254,6 +2280,7 @@ int main(void)
     test_compression_and_accm();
     test_mss_clamp();
     test_mss_link();
+    test_mss_cap();
     test_tx_buffer();
     test_keepalive();
     test_no_peer_and_loopback();
