@@ -108,7 +108,11 @@ enum { SETTINGS_ALL, SETTINGS_LINE, SETTINGS_MODEM, SETTINGS_USERS, SETTINGS_NET
         * straight to a service, the switch for Netstalgia's, and
         * Netstalgia's list as it is (settings_set_svc_rows). Not on the
         * page of all settings. */
-       SETTINGS_SERVICES, SETTINGS_PAGES };
+       SETTINGS_SERVICES,
+       /* the dial-out modem's page (/dialout, Modem (FXO) under Phone): only
+        * on a box with an FXO line (settings_set_fxo). Not on the page of all
+        * settings, which has no room left for it. */
+       SETTINGS_DIALOUT, SETTINGS_PAGES };
 int settings_render_page(const cfg_t *c, int page, int saved, const char *error, char *buf, size_t cap);
 /* The same with add: one more empty row on the Users and Numbers pages (the
  * Add button: the page saved, then shown again with a row to fill in). Those
@@ -123,6 +127,11 @@ void settings_set_vpn(const char *remote);
  * no Port 2 switch, the port-2 paths (/line2, /modem2, /dreamcast2) do not
  * resolve, and a port=2 post is refused. The default is two. */
 void settings_set_two_ports(int two);
+/* Whether the box has an FXO line (the HT813; the daemon tells the web layer
+ * once at start). With one, the Modem (FXO) page is there and the phone
+ * ports' Modem page is called Modem (FXS); without, /dialout does not
+ * resolve and no page shows the dial-out settings. The default is none. */
+void settings_set_fxo(int fxo);
 /* Netstalgia's numbers for the Numbers page: fn writes them as <tr> rows
  * of four cells (number, name, mode, host:port) into buf[0..cap) and
  * returns how many octets, *left the number of entries that did not fit

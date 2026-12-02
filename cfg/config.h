@@ -7,7 +7,7 @@
  *
  *   # comment            a line whose first non-blank character is # or ;
  *   [section]            opens a section: network, ppp, modem, modem2, line,
- *                        line2, status, log, system, services
+ *                        line2, status, log, system, services, dialout
  *   key = value          sets a key of the open section
  *
  * Blanks around section names, keys and values are ignored. There are no
@@ -133,6 +133,19 @@
  *                             numbers) or a port's number, and is listed
  *                             once. The owner's numbers come before
  *                             Netstalgia's. The host may be on the LAN.
+ *
+ *   [dialout]
+ *   The dial-out modem on the HT813's LINE (FXO) jack (srv/dialsvc.h): a
+ *   computer on the network reaches it over TCP and finds a Hayes modem.
+ *   Both ports are off until the owner turns them on. A box without an FXO
+ *   keeps the section and ignores it.
+ *   raw_port = 0              TCP port of the raw service (the octets as
+ *                             they are), 1..65535; 0 = off
+ *   rfc2217_port = 0          TCP port of telnet with the Com Port Control
+ *                             Option (RFC 2217), 1..65535; 0 = off. Neither
+ *                             may be the other's or the status port.
+ *   The modem's own settings (modulations and the rest) are the host's, by
+ *   AT commands.
  *
  * Numbers are plain decimal without leading zeros. Addresses are dotted
  * quads without leading zeros.
@@ -297,6 +310,9 @@ typedef struct {
     uint32_t   webtv_addr;      /* CFG_WTV_OTHER: the owner's server, host order */
     int        n_services;
     cfg_service_t services[CFG_MAX_SERVICES];
+    /* [dialout] */
+    int        do_raw_port;     /* 0 = off */
+    int        do_rfc2217_port; /* 0 = off */
     /* [system] */
     int        update_check;    /* 1 = check GitHub daily for a newer release and offer it on the Firmware page; off = never phone home */
     /* port 2; the [modem] and [line] fields above and ppp_peer are port 1 */

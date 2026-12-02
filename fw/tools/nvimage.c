@@ -179,7 +179,8 @@ const char *nv_container_open(uint8_t *p, size_t n, const uint8_t **hdr, const u
     char want[16]; const char *model = 0;
     uint8_t key[16], *f = 0; size_t at = DIR_LEN, fsize = 0, used; int i; unsigned m; const char *why;
     if (n < DIR_LEN || nv_le32(p) != NV_GS_MAGIC) return "this is not a firmware file";
-    if (le16(p + 0x206) != 1) return "the firmware file is for another flash layout";
+    /* generation 1, or 0 (the HT813's files, the same flash layout) */
+    if (le16(p + 0x206) > 1) return "the firmware file is for another flash layout";
     if (!memchr(p + 4, 0, 64)) return "this is not a firmware file";
     for (m = 0; m < sizeof models / sizeof *models && !model; m++)
         if (has_nocase((const char *)p + 4, 64, models[m])) model = models[m];

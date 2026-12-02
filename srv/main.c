@@ -61,6 +61,7 @@
 #include <netinet/in.h>
 #include "srv.h"
 #include "httpd.h"
+#include "settings.h"
 #include "line.h"
 #include "tun.h"
 #include "nat.h"
@@ -71,6 +72,7 @@
 #include "satlink.h"
 #include "bbslink.h"
 #include "termsvc.h"
+#include "dialsvc.h"
 #include "actsvc.h"
 #include "dnsrelay.h"
 #include "ra6.h"
@@ -238,7 +240,7 @@ static int all_onhook(void)
 {
     int i;
     for (i = 0; i < n_ports; i++) if (S[i].tel.state != TEL_ONHOOK) return 0;
-    return 1;
+    return !dialsvc_in_use();       /* the dial-out modem's line too */
 }
 
 static int fw_text(void *ctx, int which, char *buf, size_t cap)
@@ -354,6 +356,7 @@ static void adopt(const cfg_t *n)
     bbslink_svc_want(n->svc_netstalgia);
     termsvc_want(menu_wanted(n));
     relay_want(n);
+    dialsvc_apply(n);
 }
 
 static int store(const cfg_t *n)
@@ -589,6 +592,7 @@ static void usage(void)
 {
     fprintf(stderr, "usage: v90d [-c FILE] -l LINE [-l LINE2] [-d N] [-i LAN-IF] [-t TUN] [-A GATEWAY] [-D FETCH-COMMAND] [-G REPORT-PROGRAM] [-E LEASE-COMMAND] [-v]\n       v90d [-c FILE] -p\n"
                     "bench: [-R l|c per port, e.g. lc] [-P 1..31: maximum downstream power code] [-w|-W FILE: record port 1|2]\n"
+                    "dial-out: [-x FXO device, e.g. /dev/v90fxo; its TCP ports are in the settings] [-j FILE: record its next call] [-g: its polarity is reversed]\n"
                     "       [-o: the box calls a modem that goes off hook (told ATA): V.34, V.32bis, V.22bis, V.22, V.21]\n");
     exit(2);
 }
@@ -600,7 +604,7 @@ int main(int argc, char **argv)
     const char *line_spec[PORTS] = { NULL, NULL };
     char err[CFG_ERR_MAX];
     line_t line[PORTS];
-    struct pollfd pfd[PORTS];
+    struct pollfd pfd[PORTS + 1];       /* the lines, then the dial-out modem's FXO line */
     uint8_t rx[LINE_BLOCK], tx[LINE_BLOCK];
     int16_t lin[LINE_BLOCK]; int is_lin = 0, blk_lin[PORTS] = { 0, 0 }, cap_lin = 0, max_tx_code = 0;
     const char *rx_formats = "";        /* -R */
@@ -608,13 +612,14 @@ int main(int argc, char **argv)
     int opt, print_net = 0, line_law[PORTS] = { 0, 0 }, r, offhook = 0, i, p, blocks = 0, echo_delay = -1, listen_warned = 0, originate = 0;
     struct sigaction sa;
     const char *cap_path = NULL; int cap_fd = -1, cap_port = 0; long cap_n = 0;
+    const char *fxo_path = NULL; int n_fds;      /* -x: the dial-out modem */
     /* the telephone lights: <prefix><port>/brightness, lit while the port is off hook */
     const char *led_prefix = "/sys/class/leds/ht802:phone"; int led_fd[PORTS] = { -1, -1 }, led_on[PORTS] = { -1, -1 };
 
     /* tests: the loop's millisecond clock may start anywhere, so that its
      * wrap at 2^32 can be crossed in a test run */
     { const char *c0 = getenv("V90D_CLOCK0"); if (c0) now_ms = (uint32_t)strtoul(c0, NULL, 0); }
-    while ((opt = getopt(argc, argv, "c:l:d:i:t:vpow:W:L:A:N:R:P:D:G:E:O:V:M:S:XB:b:J:T:u:U:Y:F:f:K:z:Z:Q:")) != -1) {
+    while ((opt = getopt(argc, argv, "c:l:d:i:t:vpow:W:L:A:N:R:P:D:G:E:O:V:M:S:XB:b:J:T:u:U:Y:F:f:K:z:Z:Q:x:j:g")) != -1) {
         switch (opt) {
         case 'c': cfg_path = optarg; break;
         case 'l': if (n_ports >= PORTS) usage(); line_spec[n_ports++] = optarg; break;
@@ -665,6 +670,9 @@ int main(int argc, char **argv)
         case 'P': max_tx_code = atoi(optarg); if (max_tx_code < 1 || max_tx_code > 31) usage(); break;
         case 'w': cap_path = optarg; break;
         case 'W': cap_path = optarg; cap_port = 1; break;    /* the same for port 2 */   /* bring-up: record port 1's line while off hook */
+        case 'x': fxo_path = optarg; break;          /* the FXO line of the dial-out modem (dialsvc.h) */
+        case 'j': dialsvc_capture(optarg); break;    /* bring-up: record the dial-out modem's next call */
+        case 'g': dialsvc_invert(1); break;          /* the FXO line's polarity is reversed */
         default: usage();
         }
     }
@@ -720,6 +728,21 @@ int main(int argc, char **argv)
         pfd[p].fd = line[p].fd; pfd[p].events = POLLIN;
         logf_(CFG_LOG_INFO, "port %d ready on line %s; number \"%s\"", p + 1, line_spec[p], view.line_number[0] ? view.line_number : "any");
     }
+    n_fds = n_ports;
+    if (fxo_path) {
+        /* the dial-out modem: the calling side's modulations at the
+         * configuration's level; the FXO line is mu-law into linear */
+        dce_cfg_t dc;
+        dce_cfg_default(&dc);
+        dc.modulations = V90M_MOD_V92 | V90M_MOD_V90 | V90M_MOD_V34 | V90M_MOD_V32BIS | V90M_MOD_V22 | V90M_MOD_V21;   /* AT+MS chooses within these */
+        dc.tx_level = srv_level_rms(live.tx_level);
+        dc.rx_linear = 1;
+        if (dialsvc_open(fxo_path, &dc) == 0) {
+            pfd[n_fds].fd = dialsvc_fd(); pfd[n_fds].events = POLLIN; n_fds++;
+            dialsvc_apply(&live);
+            settings_set_fxo(1);        /* its page, Modem (FXO) */
+        }
+    }
     netsvc_apply();
     httpd_init(&H, &live, &S[0].status);
     if (n_ports > 1) httpd_status2(&H, &S[1].status);
@@ -756,9 +779,13 @@ int main(int argc, char **argv)
 
     while (!stop) {
         /* the next block of either line; the first line's blocks count the time */
-        r = poll(pfd, (nfds_t)n_ports, 1000);
+        r = poll(pfd, (nfds_t)n_fds, 1000);
         if (r < 0) { if (errno == EINTR) continue; logf_(CFG_LOG_ERROR, "poll: %s", strerror(errno)); break; }
         if (r == 0) continue;
+        if (n_fds > n_ports && (pfd[n_ports].revents & (POLLIN | POLLHUP | POLLERR))) {
+            dialsvc_block();
+            if (dialsvc_fd() < 0) n_fds = n_ports;      /* the line is gone */
+        }
         for (p = 0; p < n_ports && !stop; p++) {
             if (!(pfd[p].revents & (POLLIN | POLLHUP | POLLERR))) continue;
             r = line_read2(&line[p], rx, lin, &is_lin, &offhook);
@@ -823,6 +850,7 @@ int main(int argc, char **argv)
             satlink_poll(now_ms);
             bbslink_poll(now_ms);
             termsvc_poll(now_ms);
+            dialsvc_poll(now_ms);
             actsvc_poll();
             dnsrelay_poll(now_ms);
             ra6_poll(now_ms);
@@ -878,6 +906,7 @@ int main(int argc, char **argv)
     }
 
     httpd_close(&H);
+    dialsvc_stop();
     netsvc_stop();
     bbslink_stop();
     update_stop();

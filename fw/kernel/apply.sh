@@ -14,7 +14,7 @@ tree=$1
 done
 
 # the line driver's portable part lives in fw/drv, where its tests are
-for f in pump proslic slic; do
+for f in pump proslic slic daa; do
     cp "$here/../drv/$f.c" "$here/../drv/$f.h" "$tree/drivers/misc/v90line/"
 done
 cp "$here/../drv/qspi.c" "$tree/drivers/mtd/devices/dvf99-qspi-core.c"

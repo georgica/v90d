@@ -25,6 +25,7 @@ stock as before.
 | HT801 | V1.1C | `9610003611C` | DVF99 (same device tree) | 1 | 1 × Si3217x (factory data) | **Accepted by the loader, untested** |
 | HT801 | V1.1A | `9610003611A` | DSPG DVF9918 (measured) | 1 | 1 × Si3217x (measured) | **Runs v90d from flash** (loader, network with IPv6, web, one FXS port; no dial-up call through it yet) |
 | HT801 | V2.x | not yet known | DVF9918 (expected) | 1 | 1 × Si3217x (expected) | **Expected, untested** |
+| HT813 | not yet known | `9610006311A` | DVF99 (measured) | 1 (and 1 FXO) | 1 × Si3217x rev C (measured) | **Runs v90d from flash, bring-up** (loader, network on the WAN and LAN ports, web, the FXS port answers a modem; the FXO is a dial-out modem over TCP, Phone > Modem (FXO); see below) |
 | HT802V2 | V2.0A | `9610009420A` | Rockchip RK3308H | 2 | Si32283 ProSLIC | **Rockchip; under investigation** |
 | Obihai OBi200 | 1.4 | (none) | Marvell FFxAV (88E7251 family), ARM926 | 1 | 1 × Si3226x (channel 0 wired) | **Tested** |
 | Obihai OBi202 | not yet seen | (none) | the same platform (expected) | 2 | 1 × Si3226x, both channels (expected) | **Not yet: needs work** |
@@ -69,6 +70,90 @@ no part in them. See "The Obihai OBi200" below.
   Whether v90d can still be booted another way (over the RK3308 MaskROM, or by
   writing kernel and rootfs under the signed U-Boot) is an open question
   (below), not yet decided either way.
+
+## The HT813 (bring-up)
+
+The HT813 has one FXS port, one FXO (LINE) port and two Ethernet ports (WAN
+and LAN). Its stock firmware 1.0.19.6 is the HT80x platform: the same
+container format and key, U-Boot, partition map and kernel. Its files carry
+model key 0xFD23, hardware bits 0x007F, mask 0, generation 0 and no cpu text,
+and `make -C fw release` builds `v90d-ht813fw.bin` that way. It is not in the
+published release yet.
+
+Seen on one unit (label 961-00063-11A004, factory text `9610006311A`), from
+the stock upload of `v90d-ht813fw.bin` renamed to `ht813fw.bin`:
+
+- The stock upgrader takes the file and the loader starts v90d; the start is
+  confirmed by the network.
+- Ethernet: the SoC's one MAC goes to a Realtek RTL8304MB switch (RMII,
+  100 Mbit/s full duplex; the switch named in the stock kernel), which
+  drives both jacks. The stock firmware programs it and splits the two
+  into `eth0` (LAN, the left jack next to the DC input, its own subnet)
+  and `eth1` (WAN, where it takes its address by DHCP). Under the HT80x
+  device tree v90d took its link from the PHY at MDIO address 0, the
+  switch's LAN port, and was reachable on LAN only. The HT813 has its own
+  device tree (`dvf99-ht813.dts`): the link to the switch is fixed, as in
+  Grandstream's GPL tree, and the switch is left as it starts. v90d then
+  has its network (address by DHCP, web page) on WAN and on LAN alike: one
+  interface, `eth0`; nothing separates the two jacks as stock does.
+- 32 MB RAM, Winbond W25Q128FV.
+- The SLIC: id 0xB2 (Si3217x rev C) on the first chip select, up with a
+  59.0 V battery; nothing answers on the second.
+- A relay (`RL1_CTRL`, AGPIO18 in Grandstream's GPL tree
+  `ht813_9610006310a.dts`) joins the phone jack to the LINE jack while it
+  rests; the stock driver drives it high at start. Undriven, the phone jack
+  had no line voltage although the SLIC was up. Our device tree names the
+  pin and fw/rcS switches it on, on an HT813 only (v90line's `relay`
+  attribute); with it on, the phone jack carries the SLIC and a modem on it
+  gets an answer.
+- The FXO (LINE jack) is a separate Si3050 with its line-side part (line-side
+  ID 3), on the line's second chip select with its own reset on EGPIO18, as
+  in the GPL tree; the same control octets as the ProSLIC. fw/rcS gives it
+  port 2's place as `/dev/v90fxo` on an HT813 (fw/drv/daa.c, 16-bit linear
+  PCM in slot 1). With LINE cabled to the box's own PHONE jack it goes off
+  hook, and digits dialled through it reach v90d's answering side.
+- The FXO's line profile is 600 ohm with the stock firmware's matching
+  hybrid (`DAA_FXS600`, fw/drv/daa.h), for a LINE jack cabled to an FXS
+  port: against the box's own FXS the UK complex impedance left an echo
+  only 10.9 dB down; 600 ohm gave 33.9 dB, with the hybrid 40.3 dB. The
+  country profiles (UK, USA, TBR21) are there for a real exchange line but
+  not selectable yet.
+- The FXO is a dial-out modem (srv/dialout.c, srv/dialsvc.c): a host on the
+  network connects to a TCP port, raw or telnet with the Com Port Control
+  Option (RFC 2217, srv/rfc2217.c: DTR, DCD and RI as well), and gets a
+  Hayes AT command set. Both services are off until the owner gives them a
+  port on the web page Phone > Modem (FXO) (`[dialout]` in the settings
+  file); on an HT813 the phone port's page is then Modem (FXS). The modem
+  itself is set by AT commands. ATD dials,
+  libv90modem's calling modem connects (V.90, V.34, V.32bis, V.22bis,
+  V.22, V.21), V.42 and compression as negotiated, then data. How to use
+  it: README.md, "The dial-out modem (HT813)".
+- Against v90d's answerer on an HT801 over the analogue line (the HT813's
+  LINE jack cabled to the HT801's phone jack, no SIP in between): V.34 at
+  28800 both ways, 37.3 dB SNR; V.90 at 37333 to 41333 bit/s down and
+  26400 to 28800 up, 44 to 49 dB SNR (PROGRESS.md). Three things it took:
+  - the calling modem's echo canceller placed where the FXO's echo is: it
+    comes back 294..295 samples late, 264 of them the driver's own path
+    (v90line's `echo_delay`, which the dial-out reads); at 0 the receiver
+    stopped near 30 dB (needs libv90modem 0.7.8);
+  - the line interface's DC offset taken out of what it hears
+    (`dialout_dcblock`, a one-pole blocker at 0.6 Hz): the Si3050 adds a
+    steady offset after its own high-pass filter, about -20 units at its
+    200 Hz setting, and the V.90 receiver's equaliser turns it into a
+    constant slicer error (83 % of its error power; V.90 had stopped at
+    30666 down). In the daemon, not the library: in back-to-back calls the
+    digital modem's own signal carries DC;
+  - the Si3050's 200 Hz FIR high-pass (its default). The 5 Hz setting
+    fails V.90 every time (the channel's low-frequency tail is longer
+    than the receiver's 16 ms span), and its IIR filter is no better.
+- The default stays `AT+MS=V34`: when V.90 cannot fit a PCM constellation
+  the calling modem clears down instead of falling back to V.34, so on an
+  unknown line V.34 is the one that connects. `AT+MS=V90` offers it.
+- Not done yet: busy and ringback detection (the result codes BUSY and
+  NO ANSWER are never given; a busy line ends in NO CARRIER after S7),
+  dial tone is told by its power alone, the line profile is fixed at
+  600 ohm, and only the HT801's FXS has been dialled, not a real
+  exchange line.
 
 ## The Obihai OBi200
 

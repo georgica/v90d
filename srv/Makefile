@@ -21,7 +21,7 @@ PPP_SRC := $(addprefix ../ppp/,ppp_md5.c ppp_crypto.c ppp_hdlc.c ppp_fsm.c ppp_d
 CFG_SRC := ../cfg/config.c ../cfg/status.c
 # everything portable that goes into the daemon
 # (the modem and V.42: libv90modem)
-CORE_SRC := srv.c console.c dclist.c dcnow.c upnp.c saturn.c stun.c bbs.c svc.c bbssig.c ed25519.c telnet.c bbsdial.c line.c ../tel/tel.c ../dce/dce.c $(PPP_SRC) $(CFG_SRC)
+CORE_SRC := srv.c dialout.c rfc2217.c console.c dclist.c dcnow.c upnp.c saturn.c stun.c bbs.c svc.c bbssig.c ed25519.c telnet.c bbsdial.c line.c ../tel/tel.c ../dce/dce.c $(PPP_SRC) $(CFG_SRC)
 # test side: the calling DCE and PPP client; the simulated line and caller
 # are in the library's dev archive (linked last, after the sources)
 SIM_SRC := ../dce/test/caller.c ../ppp/test/pppc.c $(LIBV90M_DEV)
@@ -30,14 +30,14 @@ HDRS := $(wildcard *.h ../tel/*.h ../dce/*.h ../dce/test/*.h ../cfg/*.h ../ppp/*
 # the terminal menu (shared with Netstalgia's nsdiald)
 TERM_SRC := $(addprefix ../term/,tscr.c tart.c guide.c tdir.c tmenu.c)
 
-DAEMON_SRC := main.c webtv.c satlink.c bbslink.c termsvc.c acts.c actsvc.c dnsrelay.c ra6.c xlat.c clat.c update.c netsvc.c tun.c nat.c ../cfg/httpd.c ../cfg/settings.c ../cfg/firmware.c ../cfg/vpn.c $(CORE_SRC) $(TERM_SRC)
+DAEMON_SRC := main.c webtv.c satlink.c bbslink.c termsvc.c dialsvc.c acts.c actsvc.c dnsrelay.c ra6.c xlat.c clat.c update.c netsvc.c tun.c nat.c ../cfg/httpd.c ../cfg/settings.c ../cfg/firmware.c ../cfg/vpn.c $(CORE_SRC) $(TERM_SRC)
 # the firmware's version, shown on the pages: one place, fw/VERSION
 VERSION := $(shell cat ../fw/VERSION 2>/dev/null || echo dev)
 DAEMON_DEF := -DV90D_VERSION='"$(VERSION)"'
-NS_SRC := test/ns_call.c tun.c $(filter-out srv.c ../tel/tel.c ../dce/dce.c,$(CORE_SRC)) $(SIM_SRC)
+NS_SRC := test/ns_call.c tun.c $(filter-out srv.c dialout.c ../tel/tel.c ../dce/dce.c,$(CORE_SRC)) $(SIM_SRC)
 
-RIG_SRC := ../rig/pppcall.c $(filter-out srv.c svc.c ../tel/tel.c $(CFG_SRC),$(CORE_SRC)) $(SIM_SRC)
-RIG_SRC_ARM := ../rig/pppcall.c $(filter-out srv.c svc.c ../tel/tel.c $(CFG_SRC),$(CORE_SRC)) $(SIM_SRC_ARM)
+RIG_SRC := ../rig/pppcall.c $(filter-out srv.c svc.c dialout.c ../tel/tel.c $(CFG_SRC),$(CORE_SRC)) $(SIM_SRC)
+RIG_SRC_ARM := ../rig/pppcall.c $(filter-out srv.c svc.c dialout.c ../tel/tel.c $(CFG_SRC),$(CORE_SRC)) $(SIM_SRC_ARM)
 $(BUILD)/test_rig: test/test_rig.c $(RIG_SRC) $(HDRS) ../rig/pppcall.h
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) $(INC) -I../rig -o $@ test/test_rig.c $(RIG_SRC) $(LDLIBS)
@@ -76,7 +76,7 @@ $(BUILD)/ns_call: $(NS_SRC) $(HDRS)
 # kernel's ppp_deflate, so this part runs as root (sudo -n) in namespaces of
 # its own, and is left out, with a line that says so, where there is no
 # pppd, no password-less sudo or no ppp_deflate module.
-NSP_SRC := test/ns_pppd.c $(filter-out srv.c ../tel/tel.c ../dce/dce.c,$(CORE_SRC)) $(SIM_SRC)
+NSP_SRC := test/ns_pppd.c $(filter-out srv.c dialout.c ../tel/tel.c ../dce/dce.c,$(CORE_SRC)) $(SIM_SRC)
 $(BUILD)/ns_pppd: $(NSP_SRC) $(HDRS) ../ppp/test/gen.h
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) $(INC) -o $@ $(NSP_SRC) $(LDLIBS)
@@ -108,7 +108,7 @@ test-ns: $(BUILD)/v90d-nstest $(BUILD)/ns_call test-ns-nat test-ns-upnp
 	@rm -f $(BUILD)/ns_flash.bin
 	@$(MAKE) -s test-ns-pppd
 
-test: $(BUILD)/test_srv $(BUILD)/test_rig $(BUILD)/test_orig $(BUILD)/test_update $(BUILD)/test_acts $(BUILD)/test_dnsrelay $(BUILD)/test_ra6 $(BUILD)/test_xlat $(BUILD)/test_webtv
+test: $(BUILD)/test_srv $(BUILD)/test_rig $(BUILD)/test_orig $(BUILD)/test_dialout $(BUILD)/test_rfc2217 $(BUILD)/test_update $(BUILD)/test_acts $(BUILD)/test_dnsrelay $(BUILD)/test_ra6 $(BUILD)/test_xlat $(BUILD)/test_webtv
 	./$(BUILD)/test_srv
 	./$(BUILD)/test_xlat
 	./$(BUILD)/test_acts
@@ -118,7 +118,9 @@ test: $(BUILD)/test_srv $(BUILD)/test_rig $(BUILD)/test_orig $(BUILD)/test_updat
 	./$(BUILD)/test_update
 	./$(BUILD)/test_rig
 	./$(BUILD)/test_orig
-test-arm: $(BUILD)/arm_test_srv $(BUILD)/arm_test_rig $(BUILD)/arm_test_orig $(BUILD)/arm_test_update $(BUILD)/arm_test_acts $(BUILD)/arm_test_dnsrelay $(BUILD)/arm_test_ra6 $(BUILD)/arm_test_xlat $(BUILD)/arm_test_webtv
+	./$(BUILD)/test_rfc2217
+	./$(BUILD)/test_dialout
+test-arm: $(BUILD)/arm_test_srv $(BUILD)/arm_test_rig $(BUILD)/arm_test_orig $(BUILD)/arm_test_dialout $(BUILD)/arm_test_rfc2217 $(BUILD)/arm_test_update $(BUILD)/arm_test_acts $(BUILD)/arm_test_dnsrelay $(BUILD)/arm_test_ra6 $(BUILD)/arm_test_xlat $(BUILD)/arm_test_webtv
 	$(QEMU) ./$(BUILD)/arm_test_srv
 	$(QEMU) ./$(BUILD)/arm_test_xlat
 	$(QEMU) ./$(BUILD)/arm_test_acts
@@ -128,6 +130,18 @@ test-arm: $(BUILD)/arm_test_srv $(BUILD)/arm_test_rig $(BUILD)/arm_test_orig $(B
 	$(QEMU) ./$(BUILD)/arm_test_update
 	$(QEMU) ./$(BUILD)/arm_test_rig
 	$(QEMU) ./$(BUILD)/arm_test_orig
+	$(QEMU) ./$(BUILD)/arm_test_rfc2217
+	$(QEMU) ./$(BUILD)/arm_test_dialout
+$(BUILD)/test_dialout: test/test_dialout.c $(CORE_SRC) $(SIM_SRC) $(HDRS)
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) $(INC) -o $@ test/test_dialout.c $(CORE_SRC) $(SIM_SRC) $(LDLIBS)
+$(BUILD)/arm_test_dialout: test/test_dialout.c $(CORE_SRC) $(SIM_SRC_ARM) $(HDRS)
+	@mkdir -p $(BUILD)
+	$(ARM_CC) $(CFLAGS) $(INC) -static -o $@ test/test_dialout.c $(CORE_SRC) $(SIM_SRC_ARM) $(LDLIBS)
+$(BUILD)/test_rfc2217: test/test_rfc2217.c rfc2217.c rfc2217.h | $(BUILD)
+	$(CC) $(CFLAGS) $(INC) -o $@ test/test_rfc2217.c rfc2217.c $(LDLIBS)
+$(BUILD)/arm_test_rfc2217: test/test_rfc2217.c rfc2217.c rfc2217.h | $(BUILD)
+	$(ARM_CC) $(CFLAGS) $(INC) -static -o $@ test/test_rfc2217.c rfc2217.c $(LDLIBS)
 $(BUILD)/test_orig: test/test_orig.c $(CORE_SRC) $(SIM_SRC) $(HDRS)
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) $(INC) -o $@ test/test_orig.c $(CORE_SRC) $(SIM_SRC) $(LDLIBS)

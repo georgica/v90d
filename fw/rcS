@@ -123,6 +123,17 @@ fi
 # the box has no battery clock: the call history wants the time of day
 ( sleep 10; ntpd -q -p pool.ntp.org ) >/dev/null 2>&1 &
 
+# the HT813's phone relay: at rest it joins the phone jack to the LINE jack;
+# on, the phone jack is on the SLIC (v90line.c, relay_store). Only on an
+# HT813: the pin may be something else on another board.
+if [ "$(sed -n 's/^model=//p' $WHERE 2>/dev/null)" = ht813 ]; then
+    if echo 1 > /sys/bus/platform/devices/5f00000.line/relay; then say "phone relay on"
+    else say "phone relay could not be switched on"; fi
+    # its FXO (LINE jack): an Si3050 in port 2's place, /dev/v90fxo (bring-up)
+    if echo 1 > /sys/bus/platform/devices/5f00000.line/fxo 2>/dev/null; then say "FXO on /dev/v90fxo"
+    else say "no FXO found"; fi
+fi
+
 # the telephone lines: the character devices of our SLIC driver (fw/drv),
 # port 1 and port 2
 LINE=${V90D_LINE:-dev:/dev/v90line}
@@ -177,10 +188,16 @@ fi
 done) &
 
 # respawn: a daemon that dies must not leave the line dead
+# the HT813's FXO, when the driver found it: the dial-out modem (dialsvc.h),
+# raw TCP and telnet / RFC 2217, each on the port the settings give it
+# (Phone > Modem (FXO); off until then)
+FXO=; [ -c /dev/v90fxo ] && FXO="-x /dev/v90fxo"
+# bring-up builds: record the dial-out modem's calls (rm the file for the next)
+[ -n "$FXO" ] && [ -f /etc/debug ] && FXO="$FXO -j /tmp/fxo.cap"
 while :; do
     [ -c "${LINE#dev:}" ] || [ "${LINE#dev:}" = "$LINE" ] || { sleep 5; continue; }
-    if [ -c "${LINE2#dev:}" ]; then /usr/sbin/v90d -c $CONF -l "$LINE" -l "$LINE2" -i $LAN -t ppp0
-    else /usr/sbin/v90d -c $CONF -l "$LINE" -i $LAN -t ppp0; fi
+    if [ -c "${LINE2#dev:}" ]; then /usr/sbin/v90d -c $CONF -l "$LINE" -l "$LINE2" -i $LAN -t ppp0 $FXO
+    else /usr/sbin/v90d -c $CONF -l "$LINE" -i $LAN -t ppp0 $FXO; fi
     echo "v90d exited with $?; restarting in 2 s" >/dev/console
     sleep 2
 done &

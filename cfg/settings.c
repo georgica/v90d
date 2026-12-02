@@ -16,6 +16,7 @@ enum {
     F_LAN, F_ADDRESS, F_NETMASK, F_GATEWAY, F_DNS1, F_DNS2, F_PORT, F_SERVICE, F_V92, F_COMPRESSION,
     F_DCNOW, F_DCLAN, F_DCUPNP, F_DCIWANGO, F_SATMATCH, F_UPDATE_CHECK, F_X2, F_K56,
     F_SVCNET, F_ADD, F_SVCMENU, F_DNSRELAY, F_IPV6, F_WTV, F_WTVADDR,
+    F_DO_RAW, F_DO_RFC2217,         /* the dial-out modem (Modem (FXO)) */
     F_COUNT,
     F_USER = 100, F_PASS = 200,     /* plus the row */
     F_SVC = 300                     /* plus 100 * the S_ column, plus the row */
@@ -39,6 +40,7 @@ static const struct { const char *name; const char *sec; } fields[F_COUNT] = {
     { "dreamcast_now", "line" }, { "dreamcast_lan", "line" }, { "dreamcast_upnp", "line" }, { "dreamcast_iwango", "line" }, { "saturn_matchmaking", "line" },
     { "update_check", "system" }, { "x2", "modem" }, { "k56", "modem" },
     { "netstalgia", "services" }, { "add", "status" }, { "menu", "services" }, { "dns_relay", "network" }, { "ipv6", "network" }, { "webtv_server", "services" }, { "webtv_addr", "services" },
+    { "fxo_raw_port", "dialout" }, { "fxo_rfc2217_port", "dialout" },
 };
 
 static const char *const n_tones[] = { "us", "eu" };
@@ -193,7 +195,7 @@ static const struct { const char *path, *title; } pages[SETTINGS_PAGES] = {
     { "/network", "network" }, { "/system", "system" },
     { "/line2", "line, port 2" }, { "/modem2", "modem, port 2" },
     { "/dreamcast", "Consoles" }, { "/dreamcast2", "Consoles, port 2" },
-    { "/services", "services" },
+    { "/services", "services" }, { "/dialout", "modem (FXO)" },
 };
 
 const char *settings_page_path(int page)
@@ -208,6 +210,8 @@ int settings_page_port2(int page)
 
 static int two_ports = 1;       /* the box has two FXS ports unless told otherwise */
 void settings_set_two_ports(int two) { two_ports = two != 0; }
+static int has_fxo;             /* no FXO line unless told otherwise */
+void settings_set_fxo(int fxo) { has_fxo = fxo != 0; page_fxo_tab = has_fxo; }
 
 int settings_page_of(const char *path, size_t len)
 {
@@ -215,6 +219,7 @@ int settings_page_of(const char *path, size_t len)
     for (i = 0; i < SETTINGS_PAGES; i++)
         if (strlen(pages[i].path) == len && memcmp(pages[i].path, path, len) == 0) {
             if (!two_ports && (i == SETTINGS_LINE2 || i == SETTINGS_MODEM2 || i == SETTINGS_CONSOLES2)) return -1;
+            if (!has_fxo && i == SETTINGS_DIALOUT) return -1;
             return i;
         }
     return -1;
@@ -321,7 +326,7 @@ int settings_render_page(const cfg_t *c, int page, int saved, const char *error,
     }
     page_top(&b, pages[own].title, "",
              page == SETTINGS_CONSOLES ? PAGE_TAB_CONSOLES : page == SETTINGS_SERVICES ? PAGE_TAB_SERVICES
-             : page ? page : -1, NULL);
+             : page == SETTINGS_DIALOUT ? PAGE_TAB_FXO : page ? page : -1, NULL);
     if (error) {
         sb_puts(&b, "<p><b>Not saved:</b> ");
         sb_html(&b, error, SETTINGS_MSG_MAX, 0);
@@ -408,7 +413,7 @@ int settings_render_page(const cfg_t *c, int page, int saved, const char *error,
                 " sent but your game choice and public address are. A change takes effect at the next call.</p></section>\n");
     }
     if (ON(SETTINGS_MODEM)) {
-    sb_puts(&b, "<section><h2>Modem</h2>\n<table>\n");
+    sb_puts(&b, has_fxo ? "<section><h2>Modem (FXS)</h2>\n<table>\n" : "<section><h2>Modem</h2>\n<table>\n");
     row_open(&b, "Modulations");
     sb_puts(&b, "<input type=\"hidden\" name=\""); sb_puts(&b, fields[F_MODS].name);
     sb_puts(&b, "\" value=\"1\">");
@@ -432,6 +437,16 @@ int settings_render_page(const cfg_t *c, int page, int saved, const char *error,
                 " offers MS-CHAP, which encryption needs (MS-CHAPv2; v1 to Windows 98, which needs it), and a"
                 " caller that cannot do it gets CHAP or PAP as before.</p></section>\n");
 
+    }
+    if (page == SETTINGS_DIALOUT && has_fxo) {
+    sb_puts(&b, "<section><h2>Modem (FXO)</h2>\n<table>\n");
+    in_int(&b, "Raw TCP port", F_DO_RAW, c->do_raw_port, "0 = off; the octets as they are, as a COM-over-TCP bridge sends them");
+    in_int(&b, "RFC 2217 port", F_DO_RFC2217, c->do_rfc2217_port, "0 = off; telnet with the Com Port Control Option: DTR, DCD and RI too");
+    sb_puts(&b, "</table>\n<p>The LINE jack is a modem for a computer on your network to dial out with: it"
+                " connects to one of these TCP ports on the box's address and finds a Hayes modem (ATD to"
+                " dial). Both are off until a port is set here; one computer at a time, and never a dial-up"
+                " caller of the box. A change takes effect at once. The modem itself is set by AT commands,"
+                " as any Hayes modem: AT+MS=V90 to offer V.90 (V.34 and below unless asked).</p></section>\n");
     }
     if (ON(SETTINGS_USERS)) {
     sb_puts(&b, "<section><h2>PPP login</h2>\n<table>\n");
@@ -848,6 +863,8 @@ static void set_field(form_t *f, int fi, const char *v, size_t len)
     case F_SESSION: set_num(f, fi, &c->session_limit_min, v); break;
     case F_IDLE:    set_num(f, fi, &c->idle_timeout_min, v); break;
     case F_DOWN:    set_num(f, fi, &c->max_down, v); break;
+    case F_DO_RAW:  set_num(f, fi, &c->do_raw_port, v); break;
+    case F_DO_RFC2217: set_num(f, fi, &c->do_rfc2217_port, v); break;
     case F_UP:      set_num(f, fi, &c->max_up, v); break;
     case F_PORT:
         /* the pass before took port 2 from the literal pair "port=2" only:

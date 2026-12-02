@@ -6,6 +6,7 @@
 #include "page.h"
 
 int page_consoles_tab;      /* page.h */
+int page_fxo_tab;           /* page.h */
 
 #define COUNT(a) ((int)(sizeof(a) / sizeof((a)[0])))
 

@@ -17,6 +17,7 @@ struct chipsim {
     int      busy_polls;        /* RAMSTAT says busy for this many reads after an access */
     int      busy, loaded;
     int      dead;              /* never ready */
+    int      plain;             /* registers are plain storage (the Si3050: no RAM, register 4 its interrupts) */
     unsigned long frames, ms;   /* octets moved; time slept */
     int      bad;               /* protocol violations seen */
     /* hooks for tests that model behaviour */

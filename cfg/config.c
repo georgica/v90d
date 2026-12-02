@@ -10,8 +10,8 @@
 
 #define MSG_MAX 128     /* message without the "file:line: " prefix */
 
-enum { S_NETWORK, S_PPP, S_MODEM, S_LINE, S_STATUS, S_LOG, S_MODEM2, S_LINE2, S_SYSTEM, S_SERVICES, S_COUNT };
-static const char *const sec_names[S_COUNT] = { "network", "ppp", "modem", "line", "status", "log", "modem2", "line2", "system", "services" };
+enum { S_NETWORK, S_PPP, S_MODEM, S_LINE, S_STATUS, S_LOG, S_MODEM2, S_LINE2, S_SYSTEM, S_SERVICES, S_DIALOUT, S_COUNT };
+static const char *const sec_names[S_COUNT] = { "network", "ppp", "modem", "line", "status", "log", "modem2", "line2", "system", "services", "dialout" };
 
 enum {
     K_LAN, K_ADDRESS, K_NETMASK, K_GATEWAY, K_PPP_LOCAL, K_PPP_PEER, K_DNS1, K_DNS2, K_NAT,
@@ -22,6 +22,7 @@ enum {
     K_LEVEL,
     K_PPP_PEER2, K_ARCHIVE, K_COMPRESSION, K_ENCRYPTION, K_ENCRYPTION2, K_UPDATE_CHECK, K_DNS_RELAY, K_IPV6,
     K_SVC_NETSTALGIA, K_SVC_MENU, K_SVC, K_SVC_WTV,
+    K_DO_RAW, K_DO_RFC2217,         /* [dialout] */
     /* port 2: the keys of [modem] and [line] again, in the same order */
     K2_MODS, K2_MAXDOWN, K2_MAXUP, K2_TXLEVEL, K2_V42, K2_V42BIS, K2_V92, K2_X2, K2_K56, K2_RINGS, K2_LAW,
     K2_NUMBER, K2_TONES, K2_BUSY, K2_DROP, K2_SESSION, K2_IDLE, K2_SERVICE, K2_DCNOW, K2_DCLAN, K2_DCUPNP, K2_DCIWANGO, K2_SATMATCH,
@@ -43,6 +44,7 @@ static const struct { int sec; const char *name; } keydefs[K_COUNT] = {
     { S_LOG, "level" },
     { S_NETWORK, "ppp_peer2" }, { S_NETWORK, "archive" }, { S_PPP, "compression" }, { S_PPP, "encryption" }, { S_PPP, "encryption2" }, { S_SYSTEM, "update_check" }, { S_NETWORK, "dns_relay" }, { S_NETWORK, "ipv6" },
     { S_SERVICES, "netstalgia" }, { S_SERVICES, "menu" }, { S_SERVICES, "service" }, { S_SERVICES, "webtv_server" },
+    { S_DIALOUT, "raw_port" }, { S_DIALOUT, "rfc2217_port" },
     { S_MODEM2, "modulations" }, { S_MODEM2, "max_downstream" }, { S_MODEM2, "max_upstream" },
     { S_MODEM2, "tx_level" }, { S_MODEM2, "v42" }, { S_MODEM2, "v42bis" }, { S_MODEM2, "v92" }, { S_MODEM2, "x2" }, { S_MODEM2, "k56" },
     { S_MODEM2, "rings" }, { S_MODEM2, "law" },
@@ -474,6 +476,23 @@ static int validate(const cfg_t *c, char *msg, int *k1, int *k2)
     }
     if (modem_rules(c, 0, msg, k1, k2)) return -1;
 
+    /* the dial-out modem */
+    *k1 = K_DO_RAW;     if (rng(msg, K_DO_RAW, c->do_raw_port, 0, 65535)) return -1;
+    *k1 = K_DO_RFC2217; if (rng(msg, K_DO_RFC2217, c->do_rfc2217_port, 0, 65535)) return -1;
+    if (c->do_raw_port && c->do_raw_port == c->do_rfc2217_port) {
+        *k1 = K_DO_RAW; *k2 = K_DO_RFC2217;
+        return kerr(msg, K_DO_RAW, "%d is rfc2217_port too", c->do_raw_port);
+    }
+    if (c->do_raw_port && c->do_raw_port == c->status_port) {
+        *k1 = K_DO_RAW; *k2 = K_PORT;
+        return kerr(msg, K_DO_RAW, "%d is the status port", c->do_raw_port);
+    }
+    if (c->do_rfc2217_port && c->do_rfc2217_port == c->status_port) {
+        *k1 = K_DO_RFC2217; *k2 = K_PORT;
+        return kerr(msg, K_DO_RFC2217, "%d is the status port", c->do_rfc2217_port);
+    }
+    *k2 = -1;
+
     /* port 2 */
     {
         cfg_t two;
@@ -841,6 +860,8 @@ static int set_value(cfg_t *c, pctx_t *px, int k, int mk, int line, const char *
     case K_SVC_MENU:  return set_enum(&c->svc_menu, mk, v, n_onoff, 2, l_onoff, msg);
     case K_SVC_WTV:   return set_wtv(c, mk, v, msg);
     case K_MODS:      return set_mods(c, mk, v, msg);
+    case K_DO_RAW:    return set_int(&c->do_raw_port, mk, v, msg);
+    case K_DO_RFC2217: return set_int(&c->do_rfc2217_port, mk, v, msg);
     case K_MAXDOWN:   return set_int(&c->max_down, mk, v, msg);
     case K_MAXUP:     return set_int(&c->max_up, mk, v, msg);
     case K_TXLEVEL:   return set_int(&c->tx_level, mk, v, msg);
@@ -907,8 +928,8 @@ static int do_line(cfg_t *c, pctx_t *px, int *sec, int lineno, char *line, char 
         key = trim(l + 1, l + n - 1);
         *sec = pick(key, strlen(key), sec_names, S_COUNT);
         if (*sec < 0) {
-            snprintf(msg, MSG_MAX, "unknown section [%.32s] (sections: network ppp modem modem2"
-                     " line line2 status log system services)", key);
+            snprintf(msg, MSG_MAX, "unknown section [%.20s] (sections: network ppp modem modem2"
+                     " line line2 status log system services dialout)", key);
             return -1;
         }
         return 0;
@@ -1196,6 +1217,10 @@ int cfg_write(const cfg_t *c, int with_secrets, char *buf, size_t cap)
         sb_puts(&s, e->mode == CFG_SVC_TELNET ? " telnet " : " raw ");
         sb_puts(&s, e->name); sb_putc(&s, '\n');
     }
+
+    sb_puts(&s, "\n[dialout]\n");
+    w_int(&s, K_DO_RAW, c->do_raw_port);
+    w_int(&s, K_DO_RFC2217, c->do_rfc2217_port);
     return sb_end(&s);
 }
 
