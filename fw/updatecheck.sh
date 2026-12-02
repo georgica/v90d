@@ -4,7 +4,7 @@
 # when the owner has turned "Check for updates" on. It reads the public
 # releases API and pulls out the tag; no account, no identifying data beyond
 # the request itself. Overridable in the daemon with -u (for tests).
-repo="${V90D_REPO:-georgica/v90d}"
+repo="${V90D_REPO:-v9x-labs/v90d}"
 wget -q -T 20 -O - "https://api.github.com/repos/$repo/releases/latest" 2>/dev/null \
   | sed -n 's/.*"tag_name"[: ]*"[vV]\{0,1\}\([0-9][0-9.]*\)".*/version=\1/p' \
   | head -1

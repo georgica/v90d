@@ -8,7 +8,7 @@
 # checked here too. The HT802 has fw/fwupdate.sh. Ours; written for this image.
 set -e
 ver="$1"
-repo="${V90D_REPO:-georgica/v90d}"
+repo="${V90D_REPO:-v9x-labs/v90d}"
 obinv="${OBINV:-/usr/sbin/obinv}"
 case "$ver" in
     '' | *[!0-9.]*) echo "fwupdate: bad version '$ver'" >&2; exit 2 ;;

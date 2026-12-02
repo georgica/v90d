@@ -21,7 +21,7 @@ get() { # get URL FILE SHA256
     mv "$2.part" "$2"
 }
 
-get https://github.com/georgica/libv90modem/releases/download/v$LIBV90M_VER/libv90modem-$LIBV90M_VER.tar.gz \
+get https://github.com/v9x-labs/libv90modem/releases/download/v$LIBV90M_VER/libv90modem-$LIBV90M_VER.tar.gz \
     "$fw/dl/libv90modem-$LIBV90M_VER.tar.gz" $LIBV90M_SHA
 
 # a version stamp makes a bumped LIBV90M_VER replace it. A developer's own

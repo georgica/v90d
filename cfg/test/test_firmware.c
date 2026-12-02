@@ -69,7 +69,7 @@ static void test_pages(void)
     /* an available update: the section, the release link, the install form */
     n = firmware_render_html("0.5.2", "scheme=loader\nset=A\nupdate_avail=0.6.0\n", "", 1, html, sizeof html);
     CHECK(n > 0 && has("<h2>Update available</h2>") && has("Version 0.6.0 has been released"));
-    CHECK(has("href=\"https://github.com/georgica/v90d/releases/tag/v0.6.0\""));
+    CHECK(has("href=\"https://github.com/v9x-labs/v90d/releases/tag/v0.6.0\""));
     CHECK(has("action=\"/firmware/update\"") && has("Download and install"));
     /* nowhere to write: the offer shows, the install form does not */
     n = firmware_render_html("0.5.2", "scheme=loader\nset=A\nupdate_avail=0.6.0\n", "", 0, html, sizeof html);

@@ -7,7 +7,7 @@
 # the version is checked here too. Overridable in the daemon with -U (tests).
 set -e
 ver="$1"
-repo="${V90D_REPO:-georgica/v90d}"
+repo="${V90D_REPO:-v9x-labs/v90d}"
 v90nv="${V90NV:-/usr/sbin/v90nv}"
 case "$ver" in
     '' | *[!0-9.]*) echo "fwupdate: bad version '$ver'" >&2; exit 2 ;;
