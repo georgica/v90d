@@ -275,6 +275,47 @@ directory shows names and numbers. Off by default: a PPP program that waits
 for the box to speak first needs it off. The menu is shared with
 Netstalgia's own dial-in (`term/`).
 
+## The dial-out modem (HT813)
+
+The HT813 has a LINE (FXO) jack as well as its phone jack. There, v90d is
+also a modem for a computer on your network to dial out with, reached over
+TCP on the box's address (the box is on its WAN and LAN jacks alike). It is
+**off until you turn it on**: under Phone > Modem (FXO) in the web pages,
+give one or both of its services a TCP port (0 is off). The examples below
+use 2218 and 2217. The modem itself is set by AT commands, as below.
+
+- **raw TCP** (2218 here): the octets as they are, both ways, as a COM-over-TCP
+  bridge sends them (`nc`, `socat`, a terminal program's TCP connection).
+  Closing the connection hangs up.
+
+      socat pty,link=/tmp/modem,raw,echo=0 tcp:192.168.1.2:2218   # a serial port for pppd
+
+- **telnet with the Com Port Control Option, RFC 2217** (2217 here): `telnet
+  192.168.1.2 2217` to type AT commands, or pyserial's
+  `rfc2217://192.168.1.2:2217` URL or a virtual COM port driver that
+  speaks RFC 2217, which see the control lines too: DTR off hangs up
+  (`&D2`, the default), DCD is on during a call, RI while the line rings.
+
+One computer at a time on either port (another is told the modem is in
+use). Both are only on the box's Ethernet: a dial-up caller of the box
+cannot reach them.
+
+The commands:
+
+| command | |
+|---|---|
+| `ATD<number>` | dial: waits for dial tone (`NO DIALTONE`), DTMF; `,` pauses S8 seconds, `W` waits for dial tone again |
+| `ATA` | answer a ringing line (`RING` is shown; `ATS0=n` answers after n rings) |
+| `ATH` | hang up |
+| `+++` | back to commands during a call, with S12 of silence either side; `ATO` goes back to it |
+| `AT+MS=V90` | the modulations offered: `V90`, `V34` (the default), `V32B`, `V22B`, `V22`, `V21`, each with those below it; `AT+MS?` shows it |
+| `ATE`, `ATV`, `ATQ`, `ATZ`, `AT&F`, `AT&D`, `ATI`, `A/` | as on any Hayes modem |
+| `ATSn=v`, `ATSn?` | S0 rings to answer, S7 seconds to connect (50), S8 the comma (2), S12 the guard time |
+
+V.42 and V.42bis are used when the far end has them, and `CONNECT` gives
+the rate. Results so far are in [BOARDS.md](BOARDS.md) (the HT813): V.90
+at about 40 000 bit/s down when dialling v90d on another box.
+
 ## What it is made of
 
 Linux, busybox and a C library are used as they are. Everything else in the

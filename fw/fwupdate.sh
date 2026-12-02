@@ -14,7 +14,7 @@ case "$ver" in
 esac
 # the release file for this box's model (`v90nv where`); HT802 if it does not say
 model=$("$v90nv" where 2>/dev/null | sed -n 's/^model=//p')
-case "$model" in ht801 | ht802) ;; *) model=ht802 ;; esac
+case "$model" in ht801 | ht802 | ht813) ;; *) model=ht802 ;; esac
 url="https://github.com/$repo/releases/download/v$ver/v90d-${model}fw.bin"
 tmp="/tmp/v90d-update.bin"
 rm -f "$tmp"

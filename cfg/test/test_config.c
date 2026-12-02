@@ -515,7 +515,14 @@ static const struct { const char *text; int line; const char *what; } bad[] = {
     { "[line]\nidle_timeout = -5\n", 2, "idle_timeout: -5 is out of range 0..10080" },
     { "[line]\nrings = 2\n", 2, "unknown key 'rings' in [line]" },
     { "[modem]\nnumber = 5\n", 2, "unknown key 'number' in [modem]" },
-    { "[lines]\n", 1, "unknown section [lines] (sections: network ppp modem modem2 line line2 status log system services)" },
+    { "[lines]\n", 1, "unknown section [lines] (sections: network ppp modem modem2 line line2 status log system services dialout)" },
+    /* the dial-out modem */
+    { "[dialout]\nraw_port = 65536\n", 2, "raw_port: 65536 is out of range 0..65535" },
+    { "[dialout]\nrfc2217_port = -1\n", 2, "rfc2217_port: -1 is out of range 0..65535" },
+    { "[dialout]\nmodulations = v34\n", 2, "unknown key 'modulations' in [dialout]" },
+    { "[dialout]\nraw_port = 2217\nrfc2217_port = 2217\n", 2, "raw_port: 2217 is rfc2217_port too" },
+    { "[dialout]\nrfc2217_port = 80\n", 2, "rfc2217_port: 80 is the status port" },
+    { "[status]\nport = 8080\n[dialout]\nraw_port = 8080\n", 4, "raw_port: 8080 is the status port" },
     /* the admin password */
     { "[status]\nadmin_password = <redacted>\n", 2, "admin_password: password is <redacted>" },
     { "[status]\nadmin_password = two words\n", 2, "admin_password: unexpected text after the password" },
@@ -1213,9 +1220,32 @@ static void test_services(void)
     CHECK_EQ_I(cfg_validate(&c, err, sizeof err), CFG_OK);
 }
 
+/* [dialout]: both ports off by default, through the writer and back */
+static void test_dialout(void)
+{
+    static char text[CFG_TEXT_MAX];
+    cfg_t c, d;
+    char err[CFG_ERR_MAX];
+    const char *src = "[dialout]\nraw_port = 2218\nrfc2217_port = 2217\n";
+
+    cfg_default(&c);
+    CHECK_EQ_I(c.do_raw_port, 0);
+    CHECK_EQ_I(c.do_rfc2217_port, 0);
+    CHECK(cfg_write(&c, 1, text, sizeof text) > 0);
+    CHECK(strstr(text, "\n[dialout]\nraw_port = 0\nrfc2217_port = 0\n") != NULL);
+
+    CHECK_EQ_I(cfg_parse(&c, "t", src, strlen(src), err, sizeof err), CFG_OK);
+    CHECK_EQ_I(c.do_raw_port, 2218);
+    CHECK_EQ_I(c.do_rfc2217_port, 2217);
+    CHECK(cfg_write(&c, 1, text, sizeof text) > 0);
+    CHECK_EQ_I(cfg_parse(&d, "t", text, strlen(text), err, sizeof err), CFG_OK);
+    CHECK(memcmp(&c, &d, sizeof c) == 0);
+}
+
 int main(void)
 {
     test_defaults();
+    test_dialout();
     test_gateway();
     test_more_mods();
     test_port2();

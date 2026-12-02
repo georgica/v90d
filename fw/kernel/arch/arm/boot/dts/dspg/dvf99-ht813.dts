@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Grandstream HT813 (board 9610006311A): the HT80x tree, with the Ethernet
+ * as the HT813 has it. Its one MAC goes to a Realtek RTL8304MB switch
+ * (RMII, 100 Mbit/s full duplex), and the switch drives both jacks, WAN and
+ * LAN. The HT80x tree takes link from a PHY at MDIO address 0, which on the
+ * HT813 is the switch's LAN port: v90d was reachable on LAN only. Here the
+ * link to the switch is fixed, as in Grandstream's GPL tree
+ * (ht813_9610006310a.dts), and the switch is left as it starts: v90d is on
+ * WAN and LAN alike (tried on the unit, a cable in either). Nothing here
+ * separates the two jacks as the stock firmware does. The MDIO bus stays
+ * registered, for the switch's registers.
+ *
+ * Written for the v90d project (BOARDS.md, "The HT813").
+ */
+#include "dvf99-ht802.dts"
+
+/ {
+	model = "Grandstream HT813 (v90d)";
+	compatible = "grandstream,ht813", "dspg,dvf9918", "dspg,dvf99";
+};
+
+&gmac {
+	/delete-property/ phy-handle;
+
+	fixed-link {
+		speed = <100>;
+		full-duplex;
+	};
+};

@@ -54,7 +54,7 @@ echo "file /usr/sbin/v90arch $top/arch/build/v90arch-arm 755 0 0"
 echo "file /usr/sbin/openvpn $fw/build/vpn/openvpn 755 0 0"
 if [ "$1" = debug ]; then
     echo "file /etc/debug $fw/debug.note 644 0 0"
-    for t in peek slicpoke tdmpoke; do
+    for t in peek slicpoke tdmpoke fxotool; do
         [ -f "$fw/tools/$t.arm" ] && echo "file /usr/sbin/$t $fw/tools/$t.arm 755 0 0"
     done
 fi

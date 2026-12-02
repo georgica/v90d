@@ -159,6 +159,22 @@ class Ours(unittest.TestCase):
         lacks_bit = G.parse(ours(model='ht801', bits=(0, 0, 0, 0x7FFF)))[0]
         self.assertIn('bits', ' / '.join(G.verify(lacks_bit, HT801)))
 
+    def test_for_the_ht813(self):
+        # as in the HT813's stock 1.0.19.6: model key 0xFD23, bits 0x007F, and
+        # mask 0, generation 0 and no cpu text in the directory and every header
+        c = G.parse(ours(model='ht813', cpu=None))[0]
+        self.assertEqual([f.name for f in c.files], ['ht813core.bin', 'ht813base.bin', 'ht813prog.bin'])
+        self.assertEqual((c.bits, c.mask, c.generation), ((0, 0, 0, 0x007F), 0, 0))
+        for f in c.files:
+            h = f.open()
+            self.assertEqual((h.model_key, h.mask, h.generation, h.cpu), (0xFD23, 0, 0, ''))
+        ht813 = G.Device(model='ht813', cpu='', generation=0, required_bits=(0, 0, 0, 0x0001),
+                         model_key=0xFD23, mask=0)
+        self.assertEqual(G.verify(c, ht813), [])
+        self.assertIs(G.pick([c], ht813), c)
+        self.assertIn('name', ' / '.join(G.verify(c, HT802)))
+        self.assertIn('model key', ' / '.join(G.verify(G.parse(ours(model='ht813', cpu=None, model_key=0xFD21))[0], ht813)))
+
     def test_too_big_for_its_partition(self):
         with self.assertRaises(ValueError):
             G.build([('core', bytes(1280 * 1024))], model='ht802', version='90.0.1.0', cpu='dvf9918')

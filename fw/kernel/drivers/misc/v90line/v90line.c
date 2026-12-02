@@ -44,6 +44,7 @@
 #include <linux/gpio/consumer.h>
 #include <linux/interrupt.h>
 #include <linux/io.h>
+#include <linux/kstrtox.h>
 #include <linux/kthread.h>
 #include <linux/miscdevice.h>
 #include <linux/module.h>
@@ -58,6 +59,7 @@
 
 #include "pump.h"
 #include "slic.h"
+#include "daa.h"
 
 /* TDM block */
 #define T_ENABLE	0x00
@@ -154,6 +156,13 @@ struct v90port {
 	int dbg_res;
 	char dbg_text[40];
 
+	/* the HT813's FXO in this port's place (fxo_store): an Si3050, daa.h */
+	int fxo;
+	int fxo_want;			/* the hook the reader asks for: 1 off */
+	u8 fxo_bits;			/* the status octet of a read (FXO_*) */
+	daa_status fxo_st;		/* the line, as last polled */
+	unsigned long fxo_ring_until;	/* jiffies: ringing is reported until then */
+
 	/* for the stats attribute */
 	unsigned long inits, stale;
 	long vbat_mv;
@@ -164,6 +173,10 @@ struct v90line {
 	struct device *dev;
 	void __iomem *tdm, *spi;
 	struct gpio_desc *cs[PORTS], *rst[PORTS];
+	struct gpio_desc *relay;	/* the HT813's phone relay, once asked for (relay_store) */
+	struct gpio_desc *fxo_rst;	/* bring-up: the HT813 FXO part's reset, once asked for */
+	struct mutex relay_lock;	/* both of those */
+	char spi_text[64];		/* bring-up: what the last raw transaction received */
 	spinlock_t lock;		/* the pumps and what goes with them */
 	int dual;			/* 1: one dual-channel part serves both ports on chip select 0 */
 	struct mutex spi_lock[PORTS];	/* per chip select: one register access at a time */
@@ -209,22 +222,13 @@ static int spi_wait_clear(struct v90line *l, unsigned int reg, u16 mask)
  * octet to its third. (ps_rd and ps_wr always send all three, so the phase is
  * back at 0 after every access.) With a part per select it is never contended.
  */
-static uint8_t line_xfer(void *ctx, uint8_t out)
+/* One octet in a chip-select frame of its own on select cs: sent, or (rd)
+ * received while the line is held. The caller holds the select's lock. */
+static u8 spi_octet(struct v90line *l, int cs, u8 out, int rd)
 {
-	struct v90port *p = ctx;
-	struct v90line *l = p->l;
 	unsigned long flags;
 	u8 in = 0xff;
-	int rd, last, bad = 0;
-
-	/* the third octet of an access with the read bit is the one to receive */
-	rd = p->spi_phase == 2 && (p->spi_ctl & 0x40);
-	last = p->spi_phase == 2;
-	if (p->spi_phase == 0) {
-		mutex_lock(&l->spi_lock[p->cs_idx]);
-		p->spi_ctl = out;
-	}
-	p->spi_phase = p->spi_phase == 2 ? 0 : p->spi_phase + 1;
+	int bad = 0;
 
 	/* An interrupt between the steps of an octet spoils it: 40 us with
 	 * interrupts off, against a TDM margin of 2 ms. */
@@ -233,7 +237,7 @@ static uint8_t line_xfer(void *ctx, uint8_t out)
 	bad |= spi_wait_clear(l, S_GLOBAL, 0xffff);
 	writew(S_CON_MODE3_8, l->spi + S_CON);
 	writew(0, l->spi + S_IER);
-	gpiod_set_raw_value(l->cs[p->cs_idx], 0);
+	gpiod_set_raw_value(l->cs[cs], 0);
 	udelay(1);
 	if (!rd) {
 		writew(0, l->spi + S_FRM);
@@ -248,13 +252,32 @@ static uint8_t line_xfer(void *ctx, uint8_t out)
 		in = (u8)readw(l->spi + S_DAT);
 	}
 	udelay(1);
-	gpiod_set_raw_value(l->cs[p->cs_idx], 1);
+	gpiod_set_raw_value(l->cs[cs], 1);
 	udelay(2);
 	local_irq_restore(flags);
-	if (last)
-		mutex_unlock(&l->spi_lock[p->cs_idx]);
 	if (bad)
 		l->spi_errors++;
+	return in;
+}
+
+static uint8_t line_xfer(void *ctx, uint8_t out)
+{
+	struct v90port *p = ctx;
+	struct v90line *l = p->l;
+	u8 in;
+	int rd, last;
+
+	/* the third octet of an access with the read bit is the one to receive */
+	rd = p->spi_phase == 2 && (p->spi_ctl & 0x40);
+	last = p->spi_phase == 2;
+	if (p->spi_phase == 0) {
+		mutex_lock(&l->spi_lock[p->cs_idx]);
+		p->spi_ctl = out;
+	}
+	p->spi_phase = p->spi_phase == 2 ? 0 : p->spi_phase + 1;
+	in = spi_octet(l, p->cs_idx, out, rd);
+	if (last)
+		mutex_unlock(&l->spi_lock[p->cs_idx]);
 	return in;
 }
 
@@ -432,6 +455,13 @@ static void slic_debug(struct v90port *p)
 	u32 v = p->dbg_val;
 	int r = 0;
 
+	if (p->fxo && (p->dbg_op == 'r' || p->dbg_op == 'w')) {
+		snprintf(p->dbg_text, sizeof(p->dbg_text), "the FXO has no RAM\n");
+		p->dbg_res = -EINVAL;
+		p->dbg_op = 0;
+		complete(&p->dbg_done);
+		return;
+	}
 	switch (p->dbg_op) {
 	case 'w':
 		r = ps_ram_wr(&p->bus, p->dbg_addr, v & PS_RAM_MASK);
@@ -663,6 +693,106 @@ static int line_thread(void *data)
 	return 0;
 }
 
+/* ---- the HT813's FXO (daa.h) ----
+ *
+ * Port 2's place on the HT813: its Si3050 on chip select 1, with a reset
+ * line of its own (fxo-reset). A read's first octet is FXO_* bits instead
+ * of the hook; 'H' and 'h' written go off and on hook. The samples are
+ * 16-bit linear both ways (the codewords written are sent as their linear
+ * values, as on a linear FXS port). */
+#define FXO_OFFHOOK	0x01	/* we are off hook */
+#define FXO_RINGING	0x02	/* the line rings (held for a second after the last ring seen) */
+#define FXO_LINE	0x04	/* the line is there: voltage on hook, loop current off hook */
+#define FXO_REVERSAL	0x08	/* the line's polarity reversed (held a second) */
+
+static void fxo_reset_pulse(struct v90line *l)
+{
+	gpiod_set_raw_value(l->fxo_rst, 0);
+	msleep(10);
+	gpiod_set_raw_value(l->fxo_rst, 1);
+	msleep(250);
+}
+
+static int fxo_thread(void *data)
+{
+	struct v90port *p = data;
+	struct v90line *l = p->l;
+	daa_cfg cfg = { DAA_FXS600, 16 };	/* its LINE jack goes to an FXS port (daa.h) */
+	unsigned long rev_until = jiffies, hook_at = jiffies;
+	int fails = 0, hook = 0, tick = 0;
+
+	/* jiffies starts five minutes short of its wrap: a mark left at 0
+	 * would count as "until then" for those five minutes */
+	p->fxo_ring_until = jiffies;
+
+	while (!kthread_should_stop()) {
+		int want;
+		u8 bits;
+
+		if (!p->up) {
+			int r;
+
+			fxo_reset_pulse(l);
+			r = daa_setup(&p->bus, &cfg);
+			p->inits++;
+			p->last_err = r;
+			if (r) {
+				dev_err(l->dev, "FXO: Si3050 start failed: %d\n", r);
+				gpiod_set_raw_value(l->fxo_rst, 0);
+				fails++;
+				msleep_interruptible(fails < 5 ? 5000 : 60000);
+				continue;
+			}
+			fails = 0;
+			hook = 0;
+			WRITE_ONCE(p->fxo_want, 0);
+			p->up = 1;
+			port_format(p, p->law, 1);
+			msleep(100);	/* the line side's first readings */
+			daa_poll(&p->bus, &p->fxo_st);
+			dev_info(l->dev, "FXO: Si3050 up (revisions %02x), 600 ohm line, %d V on the line\n",
+				 p->fxo_st.rev, p->fxo_st.line_v);
+		}
+		want = READ_ONCE(p->fxo_want);
+		if (want != hook) {
+			daa_hook(&p->bus, want);
+			hook = want;
+			hook_at = jiffies;
+			pump_restart(p, hook);
+			dev_info(l->dev, "FXO: %s hook\n", hook ? "off" : "on");
+		}
+		if (p->dbg_op)
+			slic_debug(p);
+		if (++tick % 5 == 0) {		/* every 50 ms */
+			daa_poll(&p->bus, &p->fxo_st);
+			/* no ring in the second after a hook change, nor with
+			 * a reversal: the far end's battery moving as a call
+			 * ends is not a ring (the part validates rings too) */
+			if (p->fxo_st.ring && !p->fxo_st.polarity &&
+			    time_after(jiffies, hook_at + HZ))
+				p->fxo_ring_until = jiffies + HZ;
+			if (p->fxo_st.polarity)
+				rev_until = jiffies + HZ;
+			bits = (hook ? FXO_OFFHOOK : 0)
+			     | (!hook && time_before(jiffies, p->fxo_ring_until) ? FXO_RINGING : 0)
+			     | ((hook ? p->fxo_st.loop > 0 : abs(p->fxo_st.line_v) >= 3) ? FXO_LINE : 0)
+			     | (time_before(jiffies, rev_until) ? FXO_REVERSAL : 0);
+			WRITE_ONCE(p->fxo_bits, bits);
+		}
+		if (tick >= 100) {		/* every second */
+			tick = 0;
+			if (!daa_intact(&p->bus)) {
+				dev_warn(l->dev, "FXO: the Si3050 lost its settings, starting it again\n");
+				p->up = 0;
+				WRITE_ONCE(p->fxo_bits, 0);
+				pump_restart(p, 0);
+			}
+		}
+		schedule_timeout_idle(msecs_to_jiffies(10));
+	}
+	return 0;
+}
+
 /* ---- the character device ---- */
 
 static struct v90port *line_of(struct file *f)
@@ -707,6 +837,8 @@ static ssize_t line_read(struct file *f, char __user *buf, size_t n, loff_t *off
 		got = pump_read(&p->pump, smp);
 		if (got) {
 			len = pump_block_out(p->hook, p->lin, smp, blk);
+			if (p->fxo)
+				blk[0] = READ_ONCE(p->fxo_bits);
 			p->fresh = 0;
 		}
 		spin_unlock_irqrestore(&p->l->lock, flags);
@@ -735,8 +867,10 @@ static ssize_t line_write(struct file *f, const char __user *buf, size_t n, loff
 	if (n == 1) {
 		if (blk[0] == 'u' || blk[0] == 'a')
 			WRITE_ONCE(p->want_law, blk[0] == 'a');
-		else if (blk[0] == 'l' || blk[0] == 'c')
+		else if ((blk[0] == 'l' || blk[0] == 'c') && !p->fxo)
 			WRITE_ONCE(p->want_lin, blk[0] == 'l');
+		else if ((blk[0] == 'H' || blk[0] == 'h') && p->fxo)
+			WRITE_ONCE(p->fxo_want, blk[0] == 'H');
 		else
 			return -EINVAL;
 		return 1;
@@ -863,8 +997,218 @@ static ssize_t stats2_show(struct device *dev, struct device_attribute *attr, ch
 }
 static DEVICE_ATTR_RO(stats2);
 
+/* Samples from a codeword written to a port until the line's sample of the
+ * moment it went out is read back: the pump's latency and the TDM FIFOs
+ * (their two levels add up to PREFILL). The same for every port, fixed by
+ * design; no echo can come back sooner. The codec's own delay and the
+ * line's come on top (some 30 samples on the HT813's Si3050). For a
+ * modem's echo canceller: srv/dialsvc.c reads it through
+ * /sys/class/misc/v90fxo/device. */
+static ssize_t echo_delay_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	return sysfs_emit(buf, "%d\n", LATENCY + PREFILL);
+}
+static DEVICE_ATTR_RO(echo_delay);
+
+/* The HT813's relay between the phone jack and the LINE jack (its stock
+ * device tree's relay-gpio, RL1_CTRL). At rest, with its pin not driven, it
+ * joins the two jacks, so the phone jack does not reach the SLIC; the stock
+ * driver drives the pin high at start and keeps it there. The pin is the
+ * device tree's "relay" line; it is claimed only when 1 or 0 is first
+ * written here, since claiming it takes its pad from whatever else it does
+ * on another board. fw/rcS writes 1 on an HT813 only. Reads: "-" (not
+ * claimed), "0" or "1". */
+static ssize_t relay_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct v90line *l = dev_get_drvdata(dev);
+
+	return sysfs_emit(buf, "%s\n", !l->relay ? "-" : gpiod_get_raw_value(l->relay) ? "1" : "0");
+}
+
+static ssize_t relay_store(struct device *dev, struct device_attribute *attr, const char *buf, size_t n)
+{
+	struct v90line *l = dev_get_drvdata(dev);
+	bool on;
+	int r = kstrtobool(buf, &on);
+
+	if (r)
+		return r;
+	mutex_lock(&l->relay_lock);
+	if (!l->relay) {
+		struct gpio_desc *g = devm_gpiod_get_optional(dev, "relay", on ? GPIOD_OUT_HIGH : GPIOD_OUT_LOW);
+
+		if (IS_ERR_OR_NULL(g)) {
+			mutex_unlock(&l->relay_lock);
+			return g ? PTR_ERR(g) : -ENODEV;
+		}
+		l->relay = g;
+	} else {
+		gpiod_set_raw_value(l->relay, on);
+	}
+	mutex_unlock(&l->relay_lock);
+	dev_info(dev, "phone relay %s\n", on ? "on: the phone jack is on the SLIC" : "off");
+	return n;
+}
+static DEVICE_ATTR_ADMIN_RW(relay);
+
+/* Bring-up (the HT813's FXO): a raw SPI transaction. Write "CS O O ..."
+ * where CS is the chip select (0 or 1) and each O an octet in hex to send,
+ * or "r" for one to receive; every octet in a chip-select frame of its own,
+ * as the parts on this bus want. Reading gives the received octets. The
+ * select's lock is held throughout, so a port's own accesses are not cut. */
+static ssize_t spi_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct v90line *l = dev_get_drvdata(dev);
+
+	return sysfs_emit(buf, "%s\n", l->spi_text);
+}
+
+static ssize_t spi_store(struct device *dev, struct device_attribute *attr, const char *buf, size_t n)
+{
+	struct v90line *l = dev_get_drvdata(dev);
+	char tok[8], *t = l->spi_text;
+	const char *q = buf;
+	unsigned int cs, v;
+	int used, k = 0;
+
+	if (sscanf(q, " %u%n", &cs, &used) != 1 || cs >= PORTS)
+		return -EINVAL;
+	q += used;
+	mutex_lock(&l->spi_lock[cs]);
+	t[0] = 0;
+	while (k < 16 && sscanf(q, " %7s%n", tok, &used) == 1) {
+		q += used;
+		if (tok[0] == 'r' && !tok[1]) {
+			u8 in = spi_octet(l, cs, 0, 1);
+
+			t += scnprintf(t, l->spi_text + sizeof l->spi_text - t, "%s%02x", t == l->spi_text ? "" : " ", in);
+		} else if (kstrtouint(tok, 16, &v) == 0 && v < 256) {
+			spi_octet(l, cs, v, 0);
+		} else {
+			break;
+		}
+		k++;
+	}
+	mutex_unlock(&l->spi_lock[cs]);
+	return n;
+}
+static DEVICE_ATTR_ADMIN_RW(spi);
+
+/* Bring-up: the HT813 FXO part's reset line (the device tree's "fxo-reset",
+ * EGPIO18 in Grandstream's ht813_9610006310a.dts; low holds it in reset).
+ * Claimed only when first written, as the relay. */
+static ssize_t fxo_reset_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct v90line *l = dev_get_drvdata(dev);
+
+	return sysfs_emit(buf, "%s\n", !l->fxo_rst ? "-" : gpiod_get_raw_value(l->fxo_rst) ? "1" : "0");
+}
+
+static ssize_t fxo_reset_store(struct device *dev, struct device_attribute *attr, const char *buf, size_t n)
+{
+	struct v90line *l = dev_get_drvdata(dev);
+	bool on;
+	int r = kstrtobool(buf, &on);
+
+	if (r)
+		return r;
+	mutex_lock(&l->relay_lock);
+	if (!l->fxo_rst) {
+		struct gpio_desc *g = devm_gpiod_get_optional(dev, "fxo-reset", on ? GPIOD_OUT_HIGH : GPIOD_OUT_LOW);
+
+		if (IS_ERR_OR_NULL(g)) {
+			mutex_unlock(&l->relay_lock);
+			return g ? PTR_ERR(g) : -ENODEV;
+		}
+		l->fxo_rst = g;
+	} else {
+		gpiod_set_raw_value(l->fxo_rst, on);
+	}
+	mutex_unlock(&l->relay_lock);
+	return n;
+}
+static DEVICE_ATTR_ADMIN_RW(fxo_reset);
+
+/* The HT813's FXO: write 1 to look for its Si3050 on chip select 1 (out
+ * of reset on fxo-reset) and, if it answers, give it port 2's place as
+ * /dev/v90fxo. Only where port 2 has no SLIC; fw/rcS does it on an HT813
+ * only. Reading gives the line as last polled. */
+static ssize_t fxo_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct v90line *l = dev_get_drvdata(dev);
+	struct v90port *p = &l->port[1];
+
+	if (!p->fxo)
+		return sysfs_emit(buf, "none\n");
+	return sysfs_emit(buf, "up %d\ninits %lu\nlast_error %d\nrevisions %02x\nline_v %d\nloop %d\n"
+			  "bits %02x\nhook_wanted %d\nrx_peak %u\nrx_mean_square %lu\n",
+			  p->up, p->inits, p->last_err, p->fxo_st.rev, p->fxo_st.line_v, p->fxo_st.loop,
+			  READ_ONCE(p->fxo_bits), READ_ONCE(p->fxo_want), p->meter.last_peak, p->meter.ms);
+}
+
+static ssize_t fxo_store(struct device *dev, struct device_attribute *attr, const char *buf, size_t n)
+{
+	struct v90line *l = dev_get_drvdata(dev);
+	struct v90port *p = &l->port[1];
+	bool on;
+	int r = kstrtobool(buf, &on), found;
+
+	if (r)
+		return r;
+	if (!on)
+		return -EINVAL;
+	mutex_lock(&l->relay_lock);
+	if (p->fxo || p->thr) {
+		mutex_unlock(&l->relay_lock);
+		return p->fxo ? (ssize_t)n : -EBUSY;	/* already, or port 2 is an FXS */
+	}
+	if (!l->fxo_rst) {
+		struct gpio_desc *g = devm_gpiod_get_optional(dev, "fxo-reset", GPIOD_OUT_LOW);
+
+		if (IS_ERR_OR_NULL(g)) {
+			mutex_unlock(&l->relay_lock);
+			return g ? PTR_ERR(g) : -ENODEV;
+		}
+		l->fxo_rst = g;
+	}
+	fxo_reset_pulse(l);
+	found = daa_present(&p->bus);
+	if (!found) {
+		gpiod_set_raw_value(l->fxo_rst, 0);
+		mutex_unlock(&l->relay_lock);
+		dev_info(dev, "FXO: no Si3050 answers on chip select 1\n");
+		return -ENODEV;
+	}
+	p->fxo = 1;
+	p->lin = p->want_lin = 1;
+	p->misc.minor = MISC_DYNAMIC_MINOR;
+	p->misc.name = "v90fxo";
+	p->misc.fops = &line_fops;
+	p->misc.parent = dev;
+	r = misc_register(&p->misc);
+	if (!r) {
+		p->thr = kthread_run(fxo_thread, p, "v90fxo");
+		if (IS_ERR(p->thr)) {
+			r = PTR_ERR(p->thr);
+			p->thr = NULL;
+			misc_deregister(&p->misc);
+		}
+	}
+	if (r) {
+		p->fxo = 0;
+		gpiod_set_raw_value(l->fxo_rst, 0);
+	}
+	mutex_unlock(&l->relay_lock);
+	if (!r)
+		dev_info(dev, "FXO: Si3050 found on chip select 1: /dev/v90fxo\n");
+	return r ? r : (ssize_t)n;
+}
+static DEVICE_ATTR_ADMIN_RW(fxo);
+
 static struct attribute *line_attrs[] = {
-	&dev_attr_stats.attr, &dev_attr_stats2.attr, &dev_attr_slic.attr, &dev_attr_slic2.attr, NULL
+	&dev_attr_stats.attr, &dev_attr_stats2.attr, &dev_attr_slic.attr, &dev_attr_slic2.attr,
+	&dev_attr_relay.attr, &dev_attr_spi.attr, &dev_attr_fxo_reset.attr, &dev_attr_fxo.attr,
+	&dev_attr_echo_delay.attr, NULL
 };
 ATTRIBUTE_GROUPS(line);
 
@@ -879,6 +1223,7 @@ static int line_probe(struct platform_device *pdev)
 		return -ENOMEM;
 	l->dev = dev;
 	spin_lock_init(&l->lock);
+	mutex_init(&l->relay_lock);
 	platform_set_drvdata(pdev, l);
 	pump_lin16_table(0, l->lin16[0]);
 	pump_lin16_table(1, l->lin16[1]);
@@ -1010,6 +1355,12 @@ static void line_shutdown(struct platform_device *pdev)
 	writel(0, l->tdm + T_INT_EN);
 	for (i = 0; i < PORTS; i++)
 		gpiod_set_raw_value(l->rst[i], 0);
+	if (l->port[1].fxo)
+		daa_hook(&l->port[1].bus, 0);
+	if (l->fxo_rst)
+		gpiod_set_raw_value(l->fxo_rst, 0);
+	if (l->relay)
+		gpiod_set_raw_value(l->relay, 0);	/* the jacks joined, as with the power off */
 }
 
 static const struct of_device_id line_of_match[] = {

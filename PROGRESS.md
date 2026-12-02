@@ -3616,3 +3616,71 @@ data mode. The fixes from the review have not been run on a box.
   the firmware page's release link and the update check now say
   v9x-labs/v90d and v9x-labs/libv90modem (old links redirect).
 - Tests: all v90d host groups pass against 0.8.0. Bench: see the release.
+
+## The HT813: bring-up, its FXO, and a dial-out modem on it (2026-12-01)
+
+The first runs of libv90modem's calling side on a real line. One HT813
+(label 961-00063-11A004, factory text `9610006311A`, stock 1.0.19.6),
+installed from the stock upgrade page with `v90d-ht813fw.bin` (renamed
+`ht813fw.bin`), bench build. Its LINE jack is cabled to the phone jack of
+an HT801 V1.1A running v0.14.2 (number 5000): an analogue line between the
+two boxes, no SIP, no exchange.
+
+- Bring-up: the loader starts v90d and the start is confirmed by the
+  network; network on the LAN port only under the HT80x device tree (its
+  link from the PHY at MDIO address 0, the RTL8304MB switch's LAN port),
+  on WAN and LAN alike with the HT813's own (the link to the switch
+  fixed: "configuring for fixed/rmii link mode", "Link is Up -
+  100Mbps/Full"; reachable with the cable in either jack, 0.14.10 bench);
+  32 MB RAM, W25Q128FV, the Si3217x rev C up with a 59.0 V battery. The
+  phone jack reaches the SLIC only with the HT813's relay on (fw/rcS):
+  then a modem on it gets an answer. Details in BOARDS.md, "The HT813".
+- The FXO: a separate Si3050 (line-side ID 3), second chip select, reset
+  on EGPIO18, 16-bit linear PCM in slot 1, as /dev/v90fxo. Echo return
+  loss against the HT801's FXS: 10.9 dB with the UK profile, 33.9 dB at
+  600 ohm, 40.3 dB at 600 ohm with the stock firmware's hybrid preset.
+  The echo peaks 294..295 samples after the codeword went out, 264 of
+  them the driver's own path (v90line `echo_delay`).
+- Dialled over TCP port 2217 (RFC 2217 client) with `AT+MS=V34` /
+  `AT+MS=V90` and `ATD5000`; each line below is the daemon's log line for
+  one call:
+  - V.34, the echo canceller placed (libv90modem 0.7.8), 2 calls of 2:
+    `connected, modulation V.34, 28800 / 28800 bit/s (from / to the far
+    end), SNR 37.3 dB, V.42 with compression`
+  - V.90 with the canceller placed but no DC blocker, 3 of 3 at 30666 down,
+    38.2 to 38.9 dB, e.g. `connected, modulation V.90, 30666 / 28800
+    bit/s (from / to the far end), SNR 38.9 dB, V.42 with compression`
+  - V.90 with the DC blocker (`dialout_dcblock`), the Si3050 at its
+    200 Hz FIR high-pass (the default), two runs of three:
+
+        connected, modulation V.90, 37333 / 28800 bit/s (from / to the far end), SNR 46.4 dB, V.42 with compression
+        connected, modulation V.90, 40000 / 28800 bit/s (from / to the far end), SNR 48.9 dB, V.42 with compression
+        connected, modulation V.90, 41333 / 28800 bit/s (from / to the far end), SNR 45.7 dB, V.42 with compression
+        connected, modulation V.90, 41333 / 26400 bit/s (from / to the far end), SNR 47.3 dB, V.42 with compression
+        connected, modulation V.90, 38666 / 28800 bit/s (from / to the far end), SNR 47.6 dB, V.42 with compression
+        connected, modulation V.90, 41333 / 28800 bit/s (from / to the far end), SNR 44.0 dB, V.42 with compression
+
+  - The Si3050's other high-pass settings, three calls each: 5 Hz FIR
+    `start-up: V.8 yes, furthest phase3, chose V.90, error V90A_ERR_RATE`
+    every time; 200 Hz IIR connected 4 times in 6 (37333 to 40000, 43.5
+    to 46.0 dB), the others V90A_ERR_JD; 5 Hz IIR never (V90A_ERR_SD,
+    V90A_ERR_JD, V90A_ERR_RATE, one V8_ERR_NO_TONE).
+- How the DC offset was found: a call's recording replayed through the
+  library's calling modem offline (its own transmit as the echo
+  canceller's reference) gave the same DIL figures as on the line; the
+  slicer error had a constant part of +53 units, 83 % of its power, from
+  a steady offset the Si3050 adds after its high-pass (about -20 units at
+  200 Hz, about -190 and drifting at 5 Hz) that the receiver's equaliser
+  boosts. The Si3050's own offset calibration did not remove it.
+- Tests: srv test_dialout (AT commands, whole calls against the library's
+  answering modem over its line model, the DTMF digits checked, the DC
+  blocker), test_rfc2217; fw/drv test_daa; the loader's test_boot (the
+  HT813's part number).
+- The raw port (2218), on the same unit, firmware 0.14.9 bench: nothing
+  sent at connect; `AT` and `ATI3` answered; a connection to 2217
+  meanwhile got `The dial-out modem is in use.`; `AT+MS=V90`, `ATD5000`
+  gave `CONNECT 40000` after 17 s, and the far end's PPP frames came
+  through as sent (`~\xff}#\xc0!...`, the 0xFF single); closing the
+  connection hung up (`call ended (local hangup) after 27330 ms`).
+  Port 2217 afterwards: the telnet offers (`fffb01 fffb03 fffb00 fffd03
+  fffd00`) and `AT` answered.

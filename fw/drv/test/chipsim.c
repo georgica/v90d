@@ -6,6 +6,7 @@ void chipsim_init(chipsim *c) { memset(c, 0, sizeof *c); c->reg[0] = 0xB2; c->re
 static void reg_write(chipsim *c, uint8_t r, uint8_t v)
 {
     static const uint8_t key[4] = { 2, 8, 0xE, 0 };
+    if (c->plain) { c->reg[r] = v; if (c->on_write) c->on_write(c, r, v); return; }
     if (r == 126) {
         if (v == key[c->key]) { if (++c->key == 4) { c->key = 0; c->user = !c->user; } }
         else c->key = v == key[0] ? 1 : 0;
@@ -35,6 +36,7 @@ static void reg_write(chipsim *c, uint8_t r, uint8_t v)
 
 static uint8_t reg_read(chipsim *c, uint8_t r)
 {
+    if (c->plain) return c->reg[r];
     if (r == 4) {
         if (c->dead) return 1;
         if (c->busy) { c->busy--; return 1; }

@@ -8,7 +8,7 @@ upgrade works").
     mkgsfw.py verify FILE [--model ht802] [--cpu dvf9918] [--generation 1]
                           [--required-bits 0000:0000:0000:0000] [--model-key K] [--quick]
     mkgsfw.py build -o OUT --version A.B.C.D --core F --base F --prog F
-                          [--model ht802|ht801] [--cpu dvf9918] [--bits B] [--model-key K]
+                          [--model ht802|ht801|ht813] [--cpu dvf9918] [--bits B] [--model-key K]
     mkgsfw.py extract FILE DIR          every file as it would stand in flash
     mkgsfw.py part -o OUT --kind core|base|prog --version A.B.C.D [--counter N] IN
     mkgsfw.py uimage -o OUT --name NAME --load ADDR IN
@@ -47,7 +47,17 @@ STOCK_MODEL_KEY = 0xFD21        # header offset 0x1A on every HT802 file and par
 STOCK_BITS = (0, 0, 0, 0x7FFF)  # hardware bits of the 1.0.65 files: every board they know
 # model -> (model key, hardware bits), as in each model's stock files
 MODELS = {'ht802': (0xFD21, (0, 0, 0, 0x7FFF)),
-          'ht801': (0xFD20, (0, 0, 0, 0xFFFF))}
+          'ht801': (0xFD20, (0, 0, 0, 0xFFFF)),
+          'ht813': (0xFD23, (0, 0, 0, 0x007F))}
+# model -> (mask, generation, cpu text) of its stock files where they are not
+# the HT80x's (1, 1, "dvf9918"): the HT813's 1.0.19.6 carries mask 0,
+# generation 0 and no cpu text, in the directory and in every header
+LAYOUT = {'ht813': (0, 0, '')}
+DEFAULT_LAYOUT = (1, 1, 'dvf9918')
+
+
+def layout_of(model):
+    return LAYOUT.get(model.lower(), DEFAULT_LAYOUT)
 
 
 def model_key_of(model):
@@ -354,7 +364,7 @@ def pick(containers, dev):
     """The container the upload page keeps: the first whose first file name
     carries the model and whose generation (0 counts as 1) is the unit's."""
     for c in containers:
-        if dev.model.lower() in c.slot_names[0].lower() and (c.generation or 1) == dev.generation:
+        if dev.model.lower() in c.slot_names[0].lower() and (c.generation or 1) == (dev.generation or 1):
             return c
     raise ValueError('no container for %s generation %d' % (dev.model, dev.generation))
 
@@ -415,18 +425,23 @@ def verify(c, dev, bodies=True, key_text=STOCK_KEY_TEXT):
         if bodies and h.size + HDR_LEN == f.size and checksum(h.payload) != h.checksum:
             bad.append('%s: checksum' % f.name)
         kind = [k for k, n in names.items() if n == f.name][0]
-        if dev.generation == 1 and f.size > KINDS[kind][1]:        # the sizes we know are generation 1's
+        if dev.generation <= 1 and f.size > KINDS[kind][1]:        # the sizes we know are generation 0 and 1's
             bad.append('%s: %d octets, too big for its partition of %d (our check; the upgrader has none)' % (f.name, f.size, KINDS[kind][1]))
         if h.image_id != KINDS[kind][0]:
             bad.append('%s: image type 0x%02X in the file for partition type 0x%02X (our check)' % (f.name, h.image_id, KINDS[kind][0]))
     return bad
 
 
-def build(files, model, version, cpu, bits=None, mask=1, generation=1, model_key=None,
+def build(files, model, version, cpu=None, bits=None, mask=None, generation=None, model_key=None,
           when=None, key_text=STOCK_KEY_TEXT):
     """A container of our files: [(kind, payload), ...] in the order given.
-    All carry the same version, and name it as the version they go with."""
+    All carry the same version, and name it as the version they go with.
+    cpu, mask and generation not given: the model's stock files'."""
     key0, bits0 = MODELS.get(model.lower(), (STOCK_MODEL_KEY, STOCK_BITS))
+    mask0, gen0, cpu0 = layout_of(model)
+    mask = mask0 if mask is None else mask
+    generation = gen0 if generation is None else generation
+    cpu = cpu0 if cpu is None else cpu
     bits = bits0 if bits is None else bits
     model_key = key0 if model_key is None else model_key
     if not 1 <= len(files) <= SLOTS:
@@ -481,12 +496,13 @@ def main(argv):
     sub = ap.add_subparsers(dest='cmd', required=True)
     p = sub.add_parser('list'); p.add_argument('file')
     p = sub.add_parser('verify'); p.add_argument('file')
-    p.add_argument('--model', default='ht802'); p.add_argument('--cpu', default='dvf9918')
-    p.add_argument('--generation', type=int, default=1); p.add_argument('--required-bits', default='0000:0000:0000:0000')
+    p.add_argument('--model', default='ht802'); p.add_argument('--cpu', help='(default: the model\'s)')
+    p.add_argument('--generation', type=int, help='(default: the model\'s)')
+    p.add_argument('--required-bits', default='0000:0000:0000:0000')
     p.add_argument('--quick', action='store_true', help='headers only, no bodies')
     p.add_argument('--model-key', type=lambda s: int(s, 0), help='of the partitions in the unit (default: the model\'s)')
     p = sub.add_parser('build'); p.add_argument('-o', required=True); p.add_argument('--version', required=True)
-    p.add_argument('--model', default='ht802'); p.add_argument('--cpu', default='dvf9918')
+    p.add_argument('--model', default='ht802'); p.add_argument('--cpu', help='(default: the model\'s)')
     p.add_argument('--bits', help='hardware bits (default: the model\'s stock files\')')
     p.add_argument('--model-key', type=lambda s: int(s, 0), help='(default: the model\'s)')
     for k in ('core', 'base', 'prog'):
@@ -503,8 +519,9 @@ def main(argv):
         for n, c in enumerate(parse(rd(a.file))):
             _list(c, n)
     elif a.cmd == 'verify':
-        dev = Device(a.model, a.cpu, a.generation, bits_tuple(a.required_bits),
-                     a.model_key if a.model_key is not None else model_key_of(a.model))
+        mask0, gen0, cpu0 = layout_of(a.model)
+        dev = Device(a.model, cpu0 if a.cpu is None else a.cpu, gen0 if a.generation is None else a.generation,
+                     bits_tuple(a.required_bits), a.model_key if a.model_key is not None else model_key_of(a.model), mask0)
         c = pick(parse(rd(a.file)), dev)
         bad = verify(c, dev, bodies=not a.quick)
         names = wanted(dev).values()
@@ -512,7 +529,7 @@ def main(argv):
         for b in bad:
             print('REFUSED: ' + b)
         if not bad:
-            print('%s: a %s (%s, generation %d) would install %s' % (a.file, a.model, a.cpu, a.generation, ', '.join(used) or 'nothing'))
+            print('%s: a %s (%s, generation %d) would install %s' % (a.file, a.model, dev.cpu or '-', dev.generation, ', '.join(used) or 'nothing'))
         return 1 if bad or not used else 0
     elif a.cmd == 'build':
         files = [(k, rd(getattr(a, k))) for k in ('core', 'base', 'prog') if getattr(a, k)]
