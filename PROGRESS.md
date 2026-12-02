@@ -3684,3 +3684,19 @@ two boxes, no SIP, no exchange.
   connection hung up (`call ended (local hangup) after 27330 ms`).
   Port 2217 afterwards: the telnet offers (`fffb01 fffb03 fffb00 fffd03
   fffd00`) and `AT` answered.
+
+## 0.16.0: the HT813 (issue #47)
+
+- marrold's HT813 series (PRs #57 to #60, merged by #62): the board in the
+  loader, `v90d-ht813fw.bin` for its stock upgrader, its own device tree
+  (fixed link to its RTL8304MB switch: WAN and LAN both reach v90d), the
+  phone relay, the Si3050 FXO as /dev/v90fxo, and a dial-out modem on it
+  over raw TCP and telnet / RFC 2217, off until given ports on Phone > Modem
+  (FXO). Details and his line results: BOARDS.md, "The HT813".
+- Merged with one fix: v90nv (fw/tools/nvhttp.c) defines `page_fxo_tab`,
+  which page.h declares; without it `make -C fw release` failed to link.
+- `release.yml` builds and attaches `v90d-ht813fw.bin`, with its checksum
+  and a row in the release's download table.
+- Tests: all v90d host groups pass, with the new dialout (87 checks),
+  rfc2217 (76) and daa (54). The HT802 is bench-tested before the release
+  leaves pre-release; the HT813 file is its owner's to try (we have none).

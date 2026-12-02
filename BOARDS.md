@@ -79,10 +79,11 @@ container format and key, U-Boot, partition map and kernel. Its files carry
 model key 0xFD23, hardware bits 0x007F, mask 0, generation 0 and no cpu text,
 and `make -C fw release` builds `v90d-ht813fw.bin` that way. The HT813 work
 (issue #47, marrold's PRs #57 to #60) has been in main since PR #62
-(2026-12-02), on libv90modem 0.8.0. It is not in a published release yet:
-`release.yml` does not attach `v90d-ht813fw.bin`, the update check has no
-HT813 file to fetch, and the HT802 still needs a bench call on a build with
-this work, which changed v90line.c and the HT802 device tree.
+(2026-12-02), on libv90modem 0.8.0. From v0.16.0 every release carries
+`v90d-ht813fw.bin` (`release.yml`), so the update check finds it too. Each
+release is bench-tested on our HT802 (this work changed v90line.c and the
+HT802 device tree); we have no HT813, so the HT813 file is tested by its
+owner.
 
 Seen on one unit (label 961-00063-11A004, factory text `9610006311A`), from
 the stock upload of `v90d-ht813fw.bin` renamed to `ht813fw.bin`:

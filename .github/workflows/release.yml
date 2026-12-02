@@ -3,6 +3,8 @@
 #   v90d-ht802fw.bin   the Grandstream HT802 (all revisions the loader knows)
 #   v90d-ht801fw.bin   the Grandstream HT801: the same system, named and keyed
 #                      for the HT801's stock upgrade page (BOARDS.md)
+#   v90d-ht813fw.bin   the Grandstream HT813: its own device tree and model
+#                      key, the FXS port plus the FXO dial-out modem
 #   v90d-obi200.fw     the Obihai OBi200, built from the community firmware
 #                      (fw/obi/getbase.sh fetches it, checked by SHA-256)
 #   SHA256SUMS
@@ -75,7 +77,7 @@ jobs:
       - name: HT802 / HT801 image
         run: |
           make -C fw release
-          cp fw/build/release/v90d-ht802fw.bin fw/build/release/v90d-ht801fw.bin .
+          cp fw/build/release/v90d-ht802fw.bin fw/build/release/v90d-ht801fw.bin fw/build/release/v90d-ht813fw.bin .
 
       - name: OBi200 image (and its tests)
         run: |
@@ -86,9 +88,9 @@ jobs:
       - name: Attach to the release
         if: env.TAG != ''
         run: |
-          sha256sum v90d-ht802fw.bin v90d-ht801fw.bin v90d-obi200.fw > SHA256SUMS
+          sha256sum v90d-ht802fw.bin v90d-ht801fw.bin v90d-ht813fw.bin v90d-obi200.fw > SHA256SUMS
           cat SHA256SUMS
-          gh release upload "$TAG" v90d-ht802fw.bin v90d-ht801fw.bin v90d-obi200.fw SHA256SUMS --clobber
+          gh release upload "$TAG" v90d-ht802fw.bin v90d-ht801fw.bin v90d-ht813fw.bin v90d-obi200.fw SHA256SUMS --clobber
 
       - name: Download links in the release notes
         if: env.TAG != ''
@@ -102,6 +104,7 @@ jobs:
           sums = dict(reversed(l.split()) for l in open("SHA256SUMS") if l.strip())
           rows = [("v90d-ht802fw.bin", "Grandstream HT802 (V2.5A, V1.6A, V2.1A)"),
                   ("v90d-ht801fw.bin", "Grandstream HT801 (V1.0A confirmed, V1.1A boots; BOARDS.md)"),
+                  ("v90d-ht813fw.bin", "Grandstream HT813 (bring-up: FXS port and FXO dial-out modem; BOARDS.md)"),
                   ("v90d-obi200.fw", "Obihai OBi200 on the community firmware (fw/obi/README.md)"),
                   ("SHA256SUMS", "the checksums")]
           block = ["<!-- downloads -->", "### Downloads", "", "| file | for | sha256 |", "|---|---|---|"]
