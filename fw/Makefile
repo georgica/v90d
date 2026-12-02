@@ -26,6 +26,8 @@ KOUT   := $(CURDIR)/build/k-ht802
 KMAKE  := $(MAKE) -s -C $(LINUX) O=$(KOUT) ARCH=arm CROSS_COMPILE=$(CROSS)
 LIST   := $(CURDIR)/build/initramfs.list
 DTB    := $(KOUT)/arch/arm/boot/dts/dspg/dvf99-ht802.dtb
+# the HT813's: the same with its Ethernet on a fixed link to its switch
+DTB813 := $(KOUT)/arch/arm/boot/dts/dspg/dvf99-ht813.dtb
 
 # one place for the version: the web pages show it, the image and the
 # firmware file carry it
@@ -68,6 +70,7 @@ kernel: parts
 
 build/v90d.zimage: kernel
 	cat $(KOUT)/arch/arm/boot/zImage $(DTB) > $@
+	cat $(KOUT)/arch/arm/boot/zImage $(DTB813) > build/v90d-ht813.zimage
 	@ls -l $@
 
 # legacy uImage, not compressed (the zImage unpacks itself), as the box's
@@ -111,8 +114,10 @@ REL_FILE801 := $(REL)/v90d-ht801fw$(if $(ALLOW_DEBUG),-bench).bin
 # the HT813 (BOARDS.md): not tried on a unit yet, so not in the published release
 REL_FILE813 := $(REL)/v90d-ht813fw$(if $(ALLOW_DEBUG),-bench).bin
 REL_ZIMAGE  := $(if $(ALLOW_DEBUG),build/v90d.zimage,$(REL)/v90d.zimage)
+REL_ZIMAGE813 := $(if $(ALLOW_DEBUG),build/v90d-ht813.zimage,$(REL)/v90d-ht813.zimage)
 # one system image per model: the same zImage, wrapped with a per-model name
-# ("v90d ht802 ..." / "v90d ht801 ...") so the running box takes only its own
+# ("v90d ht802 ..." / "v90d ht801 ...") so the running box takes only its own;
+# the HT813's carries its own device tree (DTB813)
 REL_UIMAGE802 := $(if $(ALLOW_DEBUG),build/v90d-ht802-bench.uimage,$(REL)/v90d-ht802.uimage)
 REL_UIMAGE801 := $(if $(ALLOW_DEBUG),build/v90d-ht801-bench.uimage,$(REL)/v90d-ht801.uimage)
 REL_UIMAGE813 := $(if $(ALLOW_DEBUG),build/v90d-ht813-bench.uimage,$(REL)/v90d-ht813.uimage)
@@ -123,14 +128,16 @@ release-image:
 	@mkdir -p $(REL)
 	$(MAKE) kernel DEBUG= KARGS= LIST=$(CURDIR)/$(REL)/initramfs.list
 	cat $(KOUT)/arch/arm/boot/zImage $(DTB) > $(REL)/v90d.zimage
+	cat $(KOUT)/arch/arm/boot/zImage $(DTB813) > $(REL)/v90d-ht813.zimage
 release: loader tools/v90nv.host $(if $(ALLOW_DEBUG),,release-image)
 	@test -f $(REL_ZIMAGE) || { echo "$(REL_ZIMAGE) is not there: make uimage DEBUG=1 (it builds the kernel)"; exit 1; }
+	@test -f $(REL_ZIMAGE813) || { echo "$(REL_ZIMAGE813) is not there: make uimage DEBUG=1 (it builds the kernel)"; exit 1; }
 	@if [ -z "$(ALLOW_DEBUG)" ] && grep -q debug.note $(REL)/initramfs.list; then echo "the release image has the bring-up shell in it"; exit 1; fi
 	@mkdir -p $(REL)
 	@printf 'v90d: this partition is not used. It is here because the stock boot\nloader only starts a set whose third part names the other two.\n' > $(REL)/prog.txt
 	python3 tools/mkuimage.py $(REL_ZIMAGE) $(REL_UIMAGE802) $(VERSION) ht802
 	python3 tools/mkuimage.py $(REL_ZIMAGE) $(REL_UIMAGE801) $(VERSION) ht801
-	python3 tools/mkuimage.py $(REL_ZIMAGE) $(REL_UIMAGE813) $(VERSION) ht813
+	python3 tools/mkuimage.py $(REL_ZIMAGE813) $(REL_UIMAGE813) $(VERSION) ht813
 	python3 tools/mkgsfw.py build -o $(REL_FILE) --version $(REL_VERSION) --bits $(REL_BITS) \
 	    --core loader/build/loader.uimage --base $(REL_UIMAGE802) --prog $(REL)/prog.txt
 	python3 tools/mkgsfw.py verify $(REL_FILE)

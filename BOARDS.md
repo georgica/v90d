@@ -25,7 +25,7 @@ stock as before.
 | HT801 | V1.1C | `9610003611C` | DVF99 (same device tree) | 1 | 1 × Si3217x (factory data) | **Accepted by the loader, untested** |
 | HT801 | V1.1A | `9610003611A` | DSPG DVF9918 (measured) | 1 | 1 × Si3217x (measured) | **Runs v90d from flash** (loader, network with IPv6, web, one FXS port; no dial-up call through it yet) |
 | HT801 | V2.x | not yet known | DVF9918 (expected) | 1 | 1 × Si3217x (expected) | **Expected, untested** |
-| HT813 | not yet known | `9610006311A` | DVF99 (measured) | 1 (and 1 FXO, not driven) | 1 × Si3217x rev C (measured) | **Runs v90d from flash, bring-up** (loader, network on the LAN port, web, the FXS port answers a modem; FXO not driven; see below) |
+| HT813 | not yet known | `9610006311A` | DVF99 (measured) | 1 (and 1 FXO, not driven) | 1 × Si3217x rev C (measured) | **Runs v90d from flash, bring-up** (loader, network on the WAN and LAN ports, web, the FXS port answers a modem; FXO not driven; see below) |
 | HT802V2 | V2.0A | `9610009420A` | Rockchip RK3308H | 2 | Si32283 ProSLIC | **Rockchip; under investigation** |
 | Obihai OBi200 | 1.4 | (none) | Marvell FFxAV (88E7251 family), ARM926 | 1 | 1 × Si3226x (channel 0 wired) | **Tested** |
 | Obihai OBi202 | not yet seen | (none) | the same platform (expected) | 2 | 1 × Si3226x, both channels (expected) | **Not yet: needs work** |
@@ -85,10 +85,18 @@ the stock upload of `v90d-ht813fw.bin` renamed to `ht813fw.bin`:
 
 - The stock upgrader takes the file and the loader starts v90d; the start is
   confirmed by the network.
-- Our one Ethernet controller (the HT80x device tree) is the **LAN** port,
-  the left one next to the DC input (stock's `eth0`). WAN (stock's `eth1`) is
-  not driven.
-- 32 MB RAM, Winbond W25Q128FV, the generic PHY at address 0, 100/Full.
+- Ethernet: the SoC's one MAC goes to a Realtek RTL8304MB switch (RMII,
+  100 Mbit/s full duplex; the switch named in the stock kernel), which
+  drives both jacks. The stock firmware programs it and splits the two
+  into `eth0` (LAN, the left jack next to the DC input, its own subnet)
+  and `eth1` (WAN, where it takes its address by DHCP). Under the HT80x
+  device tree v90d took its link from the PHY at MDIO address 0, the
+  switch's LAN port, and was reachable on LAN only. The HT813 has its own
+  device tree (`dvf99-ht813.dts`): the link to the switch is fixed, as in
+  Grandstream's GPL tree, and the switch is left as it starts. v90d then
+  has its network (address by DHCP, web page) on WAN and on LAN alike: one
+  interface, `eth0`; nothing separates the two jacks as stock does.
+- 32 MB RAM, Winbond W25Q128FV.
 - The SLIC: id 0xB2 (Si3217x rev C) on the first chip select, up with a
   59.0 V battery; nothing answers on the second.
 - A relay (`RL1_CTRL`, AGPIO18 in Grandstream's GPL tree
