@@ -25,7 +25,7 @@ stock as before.
 | HT801 | V1.1C | `9610003611C` | DVF99 (same device tree) | 1 | 1 × Si3217x (factory data) | **Accepted by the loader, untested** |
 | HT801 | V1.1A | `9610003611A` | DSPG DVF9918 (measured) | 1 | 1 × Si3217x (measured) | **Runs v90d from flash** (loader, network with IPv6, web, one FXS port; no dial-up call through it yet) |
 | HT801 | V2.x | not yet known | DVF9918 (expected) | 1 | 1 × Si3217x (expected) | **Expected, untested** |
-| HT813 | not yet known | `9610006311A` | DVF99 (measured) | 1 (and 1 FXO) | 1 × Si3217x rev C (measured) | **Runs v90d from flash, bring-up** (loader, network on the WAN and LAN ports, web, the FXS port answers a modem; the FXO is a dial-out modem over TCP, Phone > Modem (FXO); see below) |
+| HT813 | not yet known | `9610006311A` | DVF99 (measured) | 1 (and 1 FXO) | 1 × Si3217x rev C (measured) | **Runs v90d from flash, bring-up** (loader, network on the WAN and LAN ports, web, the FXS port answers a modem; the FXO is a dial-out modem over TCP, Phone > Modem (FXO); see below; issue #47, PRs #57–#60 by marrold) |
 | HT802V2 | V2.0A | `9610009420A` | Rockchip RK3308H | 2 | Si32283 ProSLIC | **Rockchip; under investigation** |
 | Obihai OBi200 | 1.4 | (none) | Marvell FFxAV (88E7251 family), ARM926 | 1 | 1 × Si3226x (channel 0 wired) | **Tested** |
 | Obihai OBi202 | not yet seen | (none) | the same platform (expected) | 2 | 1 × Si3226x, both channels (expected) | **Not yet: needs work** |
@@ -77,8 +77,12 @@ The HT813 has one FXS port, one FXO (LINE) port and two Ethernet ports (WAN
 and LAN). Its stock firmware 1.0.19.6 is the HT80x platform: the same
 container format and key, U-Boot, partition map and kernel. Its files carry
 model key 0xFD23, hardware bits 0x007F, mask 0, generation 0 and no cpu text,
-and `make -C fw release` builds `v90d-ht813fw.bin` that way. It is not in the
-published release yet.
+and `make -C fw release` builds `v90d-ht813fw.bin` that way. The HT813 work
+(issue #47, marrold's PRs #57 to #60) has been in main since PR #62
+(2026-12-02), on libv90modem 0.8.0. It is not in a published release yet:
+`release.yml` does not attach `v90d-ht813fw.bin`, the update check has no
+HT813 file to fetch, and the HT802 still needs a bench call on a build with
+this work, which changed v90line.c and the HT802 device tree.
 
 Seen on one unit (label 961-00063-11A004, factory text `9610006311A`), from
 the stock upload of `v90d-ht813fw.bin` renamed to `ht813fw.bin`:
@@ -135,7 +139,7 @@ the stock upload of `v90d-ht813fw.bin` renamed to `ht813fw.bin`:
   - the calling modem's echo canceller placed where the FXO's echo is: it
     comes back 294..295 samples late, 264 of them the driver's own path
     (v90line's `echo_delay`, which the dial-out reads); at 0 the receiver
-    stopped near 30 dB (needs libv90modem 0.7.8);
+    stopped near 30 dB (needs libv90modem 0.7.8 or later; main has 0.8.0);
   - the line interface's DC offset taken out of what it hears
     (`dialout_dcblock`, a one-pole blocker at 0.6 Hz): the Si3050 adds a
     steady offset after its own high-pass filter, about -20 units at its
