@@ -3584,3 +3584,19 @@ data mode. The fixes from the review have not been run on a box.
 - Tests: ppp test_mss_cap (both MRUs 1500, cap 1456: a SYN-ACK held to
   1456, checksum right); srv test_tun_mss (a login gives tunnel 1496 and a
   cap of 1456, none gives 1500 and 1460). All v90d host groups (36) pass.
+
+## 0.14.10: VJ header compression for WebTV boxes
+
+- A WebTV member's own site loaded badly through v90d but well through
+  DreamPi, with the same box and service. DreamPi (Kazade/dreampi,
+  dreampi.py) runs a hardware modem from AT&F0 (V.34 at most) and stock
+  pppd with only auth, ms-dns, proxyarp, ktune and noccp: VJ header
+  compression on (pppd's default). v90d had VJ off for a WebTV box
+  ("not tried with a box"). Now it is offered to the box as to any other
+  caller: on a page of many small images it saves some 40 octets a TCP
+  packet each way, most of all on the slow upstream.
+- The other difference, V.90 rather than V.34, is the member's next test
+  (800 932 8800, V.34 at most since 0.14.5).
+- Tests: srv test_webtv (VJ offered on a WebTV port; the box's call still
+  reaches IP). All v90d host groups (36) pass.
+- Bench: pending (a pre-release until then).
