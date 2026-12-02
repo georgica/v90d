@@ -50,6 +50,7 @@
 #include "page.h"
 
 int page_consoles_tab;
+int page_fxo_tab;
 
 #define FLASH_DEV   "/dev/mtd6"         /* "flash0": the whole 16 MiB chip */
 #define FLASH_SIZE  0x1000000u

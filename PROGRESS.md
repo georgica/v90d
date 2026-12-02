@@ -3700,3 +3700,11 @@ two boxes, no SIP, no exchange.
 - Tests: all v90d host groups pass, with the new dialout (87 checks),
   rfc2217 (76) and daa (54). The HT802 is bench-tested before the release
   leaves pre-release; the HT813 file is its owner's to try (we have none).
+
+## 0.16.1: the OBi200 image builds again
+
+- 0.16.0's release build failed on the OBi200: its flash tool (fw/obi/obinv.c)
+  uses cfg/page.h too and did not define `page_fxo_tab`, as fw/tools/nvhttp.c
+  did not before #62. Defined now; `make -C fw/obi test` passes (obinv 29,
+  scripts 109). The Grandstream images are as 0.16.0's, which passed the bench
+  HT802 (V.92 54666/40000, V.34 33600/33600, no frames resent).
