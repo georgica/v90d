@@ -23,7 +23,7 @@ Plain ASCII, line oriented:
 - `# comment` or `; comment`: a whole line. There are no trailing comments,
   everything after the `=` is the value.
 - `[section]` opens one of `network`, `ppp`, `modem`, `line`, `status`,
-  `log`.
+  `log`, and the others config.h lists (`dialout` among them).
 - `key = value` sets a key of the open section. Blanks around names and
   values are ignored.
 - Every key may appear once, except `user` (up to 16 times).
@@ -86,6 +86,8 @@ daemon's decision.
 | status | `port` | 1..65535 | `80` |
 | status | `admin_password` | 0..64 octets, written like a user secret; empty = settings page open | empty |
 | log | `level` | `error`, `warn`, `info`, `debug` | `info` |
+| dialout | `raw_port` | 0..65535: TCP port of the dial-out modem's raw service (HT813 FXO); 0 = off | `0` |
+| dialout | `rfc2217_port` | 0..65535: TCP port of its telnet / RFC 2217 service; 0 = off; neither may be the other's or the status port | `0` |
 
 Numbers are plain decimal without leading zeros; addresses are dotted quads
 without leading zeros. Addresses must be usable unicast host addresses; in

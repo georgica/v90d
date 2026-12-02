@@ -1,18 +1,18 @@
 /* The dial-out modem in the daemon: the HT813's FXO line (/dev/v90fxo,
- * v90line.c) driven by dialout.h, and two TCP ports on the LAN where a host
- * reaches it: one raw (the octets as they are, as a COM-over-TCP bridge
- * sends them), one telnet with the Com Port Control Option (rfc2217.h), for
- * DTR, DCD and RI too. One host at a time on either; another that connects
- * meanwhile is told so and closed. Only on the LAN interface: a dial-up
- * caller of the box cannot reach it.
+ * v90line.c) driven by dialout.h, and two TCP ports where a host on the
+ * network reaches it: one raw (the octets as they are, as a COM-over-TCP
+ * bridge sends them), one telnet with the Com Port Control Option
+ * (rfc2217.h), for DTR, DCD and RI too. Each is off until the owner gives
+ * it a port (Modem (FXO), cfg [dialout]). One host at a time on either;
+ * another that connects meanwhile is told so and closed. Only on the
+ * Ethernet: a dial-up caller of the box cannot reach it.
  * Daemon only. Ours; written for this project. */
 #ifndef V90D_DIALSVC_H
 #define V90D_DIALSVC_H
 #include <stdint.h>
 #include "dce.h"
+#include "config.h"
 
-#define DIALSVC_PORT     2217       /* telnet / RFC 2217, after the RFC (the bench shell is on 23) */
-#define DIALSVC_RAW_PORT 2218       /* raw TCP */
 /* Where the calling modem's echo canceller (12 ms long) starts: samples
  * from a codeword handed to the line until its echo can come back
  * (v90m_cfg.echo_delay). The line's driver says how long its own path is
@@ -29,11 +29,17 @@
 #define DIALSVC_LIB_TAKES_DELAY (V90M_VERSION_MAJOR > 0 || V90M_VERSION_MINOR > 7 || \
                                  (V90M_VERSION_MINOR == 7 && V90M_VERSION_PATCH >= 8))
 
-/* Open the FXO line and listen on the LAN interface: telnet / RFC 2217 on
- * port (0 = DIALSVC_PORT), raw on raw_port (0 = DIALSVC_RAW_PORT). base:
- * the modem settings (its echo_delay is set here, from the driver). 0, or
+/* Open the FXO line. base: the modem settings (its echo_delay is set
+ * here, from the driver). No TCP port is open until dialsvc_apply. 0, or
  * -1 (logged) when there is no such line. */
-int  dialsvc_open(const char *dev, uint16_t port, uint16_t raw_port, const dce_cfg_t *base);
+int  dialsvc_open(const char *dev, const dce_cfg_t *base);
+/* The owner's settings ([dialout]), at start and whenever they change:
+ * the TCP ports open and close at once (a host already connected stays
+ * until it leaves). The modem's own settings (modulations and the rest)
+ * are the host's, by AT commands. Nothing without an open line. */
+void dialsvc_apply(const cfg_t *c);
+/* the line is off hook or a call is under way (no flash writes now) */
+int  dialsvc_in_use(void);
 /* the line's descriptor for poll(), -1 when not open */
 int  dialsvc_fd(void);
 /* the line's block is due: read it, run the modem, answer it */

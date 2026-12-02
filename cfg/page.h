@@ -113,10 +113,15 @@
 #define PAGE_TAB_CONSOLES 8
 #define PAGE_TAB_BBS 9
 #define PAGE_TAB_SERVICES 10
+#define PAGE_TAB_FXO 11
 /* The Dreamcast tab is shown only while a port has that service. Whoever
  * knows the settings says so before a page is made (the settings pages by
  * themselves, the server for the others); defined in status.c. */
 extern int page_consoles_tab;   /* a port uses the dreamcast or saturn service */
+/* The box has an FXO line (the HT813): its dial-out modem gets a page, Modem
+ * (FXO), and the page of the phone ports' modem is called Modem (FXS).
+ * Set once at start (settings_set_fxo); defined in status.c. */
+extern int page_fxo_tab;
 /* The menu: a row of sections; each drops down its pages when the pointer
  * is over it (or a key has brought the focus into it), by CSS alone. The
  * section's own link leads to its first page, so a browser without that
@@ -127,12 +132,12 @@ static inline void page_top(sbuf_t *b, const char *title, const char *head, int 
         { "/", "Dashboard" }, { "/line", "Line" }, { "/modem", "Modem" }, { "/users", "Users" },
         { "/network", "Network" }, { "/system", "System" }, { "/firmware", "Firmware" },
         { "/calls", "Calls" }, { "/dreamcast", "Consoles" }, { "/bbs", "BBS" },
-        { "/services", "Numbers" },
+        { "/services", "Numbers" }, { "/dialout", "Modem (FXO)" },
     };
     /* the sections and their pages, in the order they are shown; -1 ends a section */
-    static const struct { const char *label; signed char tab[4]; } sections[] = {
-        { "Status",   { 0, 7, -1, -1 } },
-        { "Phone",    { 1, 2, 3, -1 } },
+    static const struct { const char *label; signed char tab[5]; } sections[] = {
+        { "Status",   { 0, 7, -1 } },
+        { "Phone",    { 1, 2, PAGE_TAB_FXO, 3, -1 } },
         { "Services", { PAGE_TAB_BBS, PAGE_TAB_SERVICES, PAGE_TAB_CONSOLES, -1 } },
         { "System",   { 4, 5, PAGE_TAB_FIRMWARE, -1 } },
     };
@@ -149,22 +154,25 @@ static inline void page_top(sbuf_t *b, const char *title, const char *head, int 
     } else {
         for (s = 0; s < (int)(sizeof sections / sizeof sections[0]); s++) {
             int first = -1, mine = 0;
-            for (k = 0; k < 4 && sections[s].tab[k] >= 0; k++) {
+            for (k = 0; k < 5 && sections[s].tab[k] >= 0; k++) {
                 int i = sections[s].tab[k];
                 if (i == PAGE_TAB_CONSOLES && !page_consoles_tab && i != active) continue;
+                if (i == PAGE_TAB_FXO && !page_fxo_tab) continue;
                 if (first < 0) first = i;
                 if (i == active) mine = 1;
             }
             sb_puts(b, "<span class=\"mn\"><a"); if (mine) sb_puts(b, " class=\"on\"");
             sb_puts(b, " href=\""); sb_puts(b, tabs[first].href); sb_puts(b, "\">");
             sb_puts(b, sections[s].label); sb_puts(b, "</a><span class=\"dd\">");
-            for (k = 0; k < 4 && sections[s].tab[k] >= 0; k++) {
+            for (k = 0; k < 5 && sections[s].tab[k] >= 0; k++) {
                 int i = sections[s].tab[k];
+                const char *label = i == 2 && page_fxo_tab ? "Modem (FXS)" : tabs[i].label;
                 if (i == PAGE_TAB_CONSOLES && !page_consoles_tab && i != active) continue;
-                if (i == active) { sb_puts(b, "<b>"); sb_puts(b, tabs[i].label); sb_puts(b, "</b>"); }
+                if (i == PAGE_TAB_FXO && !page_fxo_tab) continue;
+                if (i == active) { sb_puts(b, "<b>"); sb_puts(b, label); sb_puts(b, "</b>"); }
                 else {
                     sb_puts(b, "<a href=\""); sb_puts(b, tabs[i].href); sb_puts(b, "\">");
-                    sb_puts(b, tabs[i].label); sb_puts(b, "</a>");
+                    sb_puts(b, label); sb_puts(b, "</a>");
                 }
             }
             sb_puts(b, "</span></span>");

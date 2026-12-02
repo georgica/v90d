@@ -12,6 +12,7 @@
 #include "dialsvc.h"
 #include "dialout.h"
 #include "rfc2217.h"
+#include "config.h"
 
 #define BLOCK   80
 #define OUTQ    16384               /* to the host, already escaped */
@@ -21,7 +22,7 @@ static rfc2217_t T;
 /* the listeners: [0] telnet / RFC 2217, [1] raw */
 static int lfd = -1, lst[2] = { -1, -1 }, cfd = -1, hook_sent = -1;
 static int craw;                    /* the host came on the raw port */
-static uint16_t lport[2];
+static uint16_t lport[2];           /* 0: that service is off (cfg [dialout]) */
 static const char *const KIND[2] = { "telnet, RFC 2217", "raw" };
 static uint8_t outq[OUTQ]; static size_t out_n;
 static int out_lost;
@@ -127,15 +128,13 @@ static int driver_delay(const char *dev)
     return v;
 }
 
-int dialsvc_open(const char *dev, uint16_t port, uint16_t raw_port, const dce_cfg_t *base)
+int dialsvc_open(const char *dev, const dce_cfg_t *base)
 {
     dce_cfg_t cfg = *base;
-    int dd, k;
+    int dd;
     lfd = open(dev, O_RDWR | O_CLOEXEC);
     if (lfd < 0) { logf_(CFG_LOG_WARN, "dial-out: %s: %s", dev, strerror(errno)); return -1; }
     if (write(lfd, "u", 1) != 1) logf_(CFG_LOG_WARN, "dial-out: cannot set the law: %s", strerror(errno));
-    lport[0] = port ? port : DIALSVC_PORT;
-    lport[1] = raw_port ? raw_port : DIALSVC_RAW_PORT;
     dd = driver_delay(dev);
     cfg.echo_delay = dd >= 0 && DIALSVC_LIB_TAKES_DELAY ? dd : 0;
     if (dd < 0) logf_(CFG_LOG_INFO, "dial-out: the driver does not say its delay: echo canceller from 0");
@@ -144,13 +143,28 @@ int dialsvc_open(const char *dev, uint16_t port, uint16_t raw_port, const dce_cf
     else logf_(CFG_LOG_INFO, "dial-out: echo canceller from %d samples (the driver's own path)", dd);
     dialout_init(&D, &cfg, to_host, log_line, NULL);
     hook_sent = -1;
-    for (k = 0; k < 2; k++) {
-        lst[k] = listen_lan(lport[k]);
-        if (lst[k] < 0) logf_(CFG_LOG_WARN, "dial-out: cannot listen on %s port %u: %s (trying again)", lan_if, lport[k], strerror(errno));
-        else logf_(CFG_LOG_INFO, "dial-out modem on %s, TCP port %u on %s (%s)", dev, lport[k], lan_if, KIND[k]);
-    }
+    logf_(CFG_LOG_INFO, "dial-out modem on %s; its TCP ports as the settings say", dev);
     return 0;
 }
+
+void dialsvc_apply(const cfg_t *c)
+{
+    const int want[2] = { c->do_rfc2217_port, c->do_raw_port };
+    int k;
+
+    if (lfd < 0) return;
+    for (k = 0; k < 2; k++) {
+        if (want[k] == lport[k]) continue;
+        if (lst[k] >= 0) { close(lst[k]); lst[k] = -1; }
+        lport[k] = (uint16_t)want[k];
+        if (!lport[k]) { logf_(CFG_LOG_INFO, "dial-out modem: %s off", KIND[k]); continue; }
+        lst[k] = listen_lan(lport[k]);
+        if (lst[k] < 0) logf_(CFG_LOG_WARN, "dial-out: cannot listen on %s port %u: %s (trying again)", lan_if, lport[k], strerror(errno));
+        else logf_(CFG_LOG_INFO, "dial-out modem: TCP port %u on %s (%s)", lport[k], lan_if, KIND[k]);
+    }
+}
+
+int dialsvc_in_use(void) { return lfd >= 0 && (D.hook || D.in_call); }
 
 int dialsvc_fd(void) { return lfd; }
 
@@ -191,10 +205,10 @@ void dialsvc_poll(uint32_t now_ms)
     int fd, ch, k;
 
     if (lfd < 0) return;
-    if ((lst[0] < 0 || lst[1] < 0) && (int32_t)(now_ms - listen_retry_ms) >= 0) {
+    if (((lport[0] && lst[0] < 0) || (lport[1] && lst[1] < 0)) && (int32_t)(now_ms - listen_retry_ms) >= 0) {
         listen_retry_ms = now_ms + 10000;   /* the LAN may come up later */
         for (k = 0; k < 2; k++)
-            if (lst[k] < 0 && (lst[k] = listen_lan(lport[k])) >= 0)
+            if (lport[k] && lst[k] < 0 && (lst[k] = listen_lan(lport[k])) >= 0)
                 logf_(CFG_LOG_INFO, "dial-out modem: TCP port %u on %s (%s)", lport[k], lan_if, KIND[k]);
     }
     /* a host connecting, on either port */

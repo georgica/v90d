@@ -25,7 +25,7 @@ stock as before.
 | HT801 | V1.1C | `9610003611C` | DVF99 (same device tree) | 1 | 1 × Si3217x (factory data) | **Accepted by the loader, untested** |
 | HT801 | V1.1A | `9610003611A` | DSPG DVF9918 (measured) | 1 | 1 × Si3217x (measured) | **Runs v90d from flash** (loader, network with IPv6, web, one FXS port; no dial-up call through it yet) |
 | HT801 | V2.x | not yet known | DVF9918 (expected) | 1 | 1 × Si3217x (expected) | **Expected, untested** |
-| HT813 | not yet known | `9610006311A` | DVF99 (measured) | 1 (and 1 FXO) | 1 × Si3217x rev C (measured) | **Runs v90d from flash, bring-up** (loader, network on the WAN and LAN ports, web, the FXS port answers a modem; the FXO is a dial-out modem on TCP ports 2217 and 2218; see below) |
+| HT813 | not yet known | `9610006311A` | DVF99 (measured) | 1 (and 1 FXO) | 1 × Si3217x rev C (measured) | **Runs v90d from flash, bring-up** (loader, network on the WAN and LAN ports, web, the FXS port answers a modem; the FXO is a dial-out modem over TCP, Phone > Modem (FXO); see below) |
 | HT802V2 | V2.0A | `9610009420A` | Rockchip RK3308H | 2 | Si32283 ProSLIC | **Rockchip; under investigation** |
 | Obihai OBi200 | 1.4 | (none) | Marvell FFxAV (88E7251 family), ARM926 | 1 | 1 × Si3226x (channel 0 wired) | **Tested** |
 | Obihai OBi202 | not yet seen | (none) | the same platform (expected) | 2 | 1 × Si3226x, both channels (expected) | **Not yet: needs work** |
@@ -119,9 +119,12 @@ the stock upload of `v90d-ht813fw.bin` renamed to `ht813fw.bin`:
   country profiles (UK, USA, TBR21) are there for a real exchange line but
   not selectable yet.
 - The FXO is a dial-out modem (srv/dialout.c, srv/dialsvc.c): a host on the
-  LAN connects to TCP port 2218 (raw) or 2217 (telnet with the Com Port
-  Control Option, RFC 2217, srv/rfc2217.c: DTR, DCD and RI as well) and
-  gets a Hayes AT command set; ATD dials,
+  network connects to a TCP port, raw or telnet with the Com Port Control
+  Option (RFC 2217, srv/rfc2217.c: DTR, DCD and RI as well), and gets a
+  Hayes AT command set. Both services are off until the owner gives them a
+  port on the web page Phone > Modem (FXO) (`[dialout]` in the settings
+  file); on an HT813 the phone port's page is then Modem (FXS). The modem
+  itself is set by AT commands. ATD dials,
   libv90modem's calling modem connects (V.90, V.34, V.32bis, V.22bis,
   V.22, V.21), V.42 and compression as negotiated, then data. How to use
   it: README.md, "The dial-out modem (HT813)".

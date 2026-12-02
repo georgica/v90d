@@ -61,6 +61,7 @@
 #include <netinet/in.h>
 #include "srv.h"
 #include "httpd.h"
+#include "settings.h"
 #include "line.h"
 #include "tun.h"
 #include "nat.h"
@@ -239,7 +240,7 @@ static int all_onhook(void)
 {
     int i;
     for (i = 0; i < n_ports; i++) if (S[i].tel.state != TEL_ONHOOK) return 0;
-    return 1;
+    return !dialsvc_in_use();       /* the dial-out modem's line too */
 }
 
 static int fw_text(void *ctx, int which, char *buf, size_t cap)
@@ -355,6 +356,7 @@ static void adopt(const cfg_t *n)
     bbslink_svc_want(n->svc_netstalgia);
     termsvc_want(menu_wanted(n));
     relay_want(n);
+    dialsvc_apply(n);
 }
 
 static int store(const cfg_t *n)
@@ -590,7 +592,7 @@ static void usage(void)
 {
     fprintf(stderr, "usage: v90d [-c FILE] -l LINE [-l LINE2] [-d N] [-i LAN-IF] [-t TUN] [-A GATEWAY] [-D FETCH-COMMAND] [-G REPORT-PROGRAM] [-E LEASE-COMMAND] [-v]\n       v90d [-c FILE] -p\n"
                     "bench: [-R l|c per port, e.g. lc] [-P 1..31: maximum downstream power code] [-w|-W FILE: record port 1|2]\n"
-                    "dial-out: [-x FXO device, e.g. /dev/v90fxo] [-k RFC 2217 TCP port, default 2217] [-r raw TCP port, default 2218] [-j FILE: record its next call] [-g: its polarity is reversed]\n"
+                    "dial-out: [-x FXO device, e.g. /dev/v90fxo; its TCP ports are in the settings] [-j FILE: record its next call] [-g: its polarity is reversed]\n"
                     "       [-o: the box calls a modem that goes off hook (told ATA): V.34, V.32bis, V.22bis, V.22, V.21]\n");
     exit(2);
 }
@@ -610,14 +612,14 @@ int main(int argc, char **argv)
     int opt, print_net = 0, line_law[PORTS] = { 0, 0 }, r, offhook = 0, i, p, blocks = 0, echo_delay = -1, listen_warned = 0, originate = 0;
     struct sigaction sa;
     const char *cap_path = NULL; int cap_fd = -1, cap_port = 0; long cap_n = 0;
-    const char *fxo_path = NULL; int fxo_port = 0, fxo_raw = 0, n_fds;      /* -x, -k, -r: the dial-out modem */
+    const char *fxo_path = NULL; int n_fds;      /* -x: the dial-out modem */
     /* the telephone lights: <prefix><port>/brightness, lit while the port is off hook */
     const char *led_prefix = "/sys/class/leds/ht802:phone"; int led_fd[PORTS] = { -1, -1 }, led_on[PORTS] = { -1, -1 };
 
     /* tests: the loop's millisecond clock may start anywhere, so that its
      * wrap at 2^32 can be crossed in a test run */
     { const char *c0 = getenv("V90D_CLOCK0"); if (c0) now_ms = (uint32_t)strtoul(c0, NULL, 0); }
-    while ((opt = getopt(argc, argv, "c:l:d:i:t:vpow:W:L:A:N:R:P:D:G:E:O:V:M:S:XB:b:J:T:u:U:Y:F:f:K:z:Z:Q:x:k:r:j:g")) != -1) {
+    while ((opt = getopt(argc, argv, "c:l:d:i:t:vpow:W:L:A:N:R:P:D:G:E:O:V:M:S:XB:b:J:T:u:U:Y:F:f:K:z:Z:Q:x:j:g")) != -1) {
         switch (opt) {
         case 'c': cfg_path = optarg; break;
         case 'l': if (n_ports >= PORTS) usage(); line_spec[n_ports++] = optarg; break;
@@ -671,8 +673,6 @@ int main(int argc, char **argv)
         case 'x': fxo_path = optarg; break;          /* the FXO line of the dial-out modem (dialsvc.h) */
         case 'j': dialsvc_capture(optarg); break;    /* bring-up: record the dial-out modem's next call */
         case 'g': dialsvc_invert(1); break;          /* the FXO line's polarity is reversed */
-        case 'k': fxo_port = atoi(optarg); if (fxo_port < 1 || fxo_port > 65535) usage(); break;   /* its RFC 2217 port */
-        case 'r': fxo_raw = atoi(optarg); if (fxo_raw < 1 || fxo_raw > 65535) usage(); break;     /* its raw TCP port */
         default: usage();
         }
     }
@@ -737,8 +737,10 @@ int main(int argc, char **argv)
         dc.modulations = V90M_MOD_V92 | V90M_MOD_V90 | V90M_MOD_V34 | V90M_MOD_V32BIS | V90M_MOD_V22 | V90M_MOD_V21;   /* AT+MS chooses within these */
         dc.tx_level = srv_level_rms(live.tx_level);
         dc.rx_linear = 1;
-        if (dialsvc_open(fxo_path, (uint16_t)fxo_port, (uint16_t)fxo_raw, &dc) == 0) {
+        if (dialsvc_open(fxo_path, &dc) == 0) {
             pfd[n_fds].fd = dialsvc_fd(); pfd[n_fds].events = POLLIN; n_fds++;
+            dialsvc_apply(&live);
+            settings_set_fxo(1);        /* its page, Modem (FXO) */
         }
     }
     netsvc_apply();

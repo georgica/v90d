@@ -589,6 +589,59 @@ static void test_one_port(void)
     settings_set_two_ports(1);                                  /* back for the other tests */
 }
 
+/* a box with an FXO line (the HT813): a Modem (FXO) page for the dial-out
+ * modem, and the phone ports' Modem page called Modem (FXS); without one
+ * neither, and /dialout does not resolve */
+static void test_dialout_page(void)
+{
+    static char ref[SETTINGS_HTML_MAX];
+    cfg_t c, out;
+    int n;
+
+    base(&c);
+    CHECK_EQ_I(settings_page_of("/dialout", 8), -1);
+    CHECK(settings_render_page(&c, SETTINGS_MODEM, 0, NULL, html, sizeof html) > 0);
+    CHECK(has(html, "<h2>Modem</h2>")); CHECK(!has(html, "Modem (FX"));
+    CHECK(settings_render_page(&c, SETTINGS_DIALOUT, 0, NULL, html, sizeof html) > 0);
+    CHECK(!has(html, "fxo_raw_port"));
+
+    settings_set_fxo(1);
+    CHECK_EQ_I(settings_page_of("/dialout", 8), SETTINGS_DIALOUT);
+    CHECK(strcmp(settings_page_path(SETTINGS_DIALOUT), "/dialout") == 0);
+    CHECK(settings_render_page(&c, SETTINGS_MODEM, 0, NULL, html, sizeof html) > 0);
+    CHECK(has(html, "<h2>Modem (FXS)</h2>"));
+    CHECK(has(html, ">Modem (FXS)</b>")); CHECK(has(html, "<a href=\"/dialout\">Modem (FXO)</a>"));
+    CHECK(!has(html, "fxo_raw_port"));
+    CHECK(settings_render_page(&c, SETTINGS_DIALOUT, 0, NULL, html, sizeof html) > 0);
+    CHECK(has(html, "<h2>Modem (FXO)</h2>")); CHECK(has(html, ">Modem (FXO)</b>"));
+    CHECK(has(html, "action=\"/dialout\""));
+    CHECK(has(html, "name=\"fxo_raw_port\" size=\"6\" maxlength=\"5\" value=\"0\">"));
+    CHECK(has(html, "name=\"fxo_rfc2217_port\" size=\"6\" maxlength=\"5\" value=\"0\">"));
+    CHECK(!has(html, "Modulations"));                    /* the modem's own: AT commands */
+    CHECK(!has(html, "name=\"max_downstream\""));
+
+    /* its post: the ports */
+    CHECK_EQ_I(apply(&c, "fxo_raw_port=2218&fxo_rfc2217_port=2217", &out), SETTINGS_OK);
+    CHECK_EQ_I(out.do_raw_port, 2218); CHECK_EQ_I(out.do_rfc2217_port, 2217);
+    CHECK_EQ_I(apply(&c, "fxo_raw_port=0&fxo_rfc2217_port=0", &out), SETTINGS_OK);
+    CHECK_EQ_I(out.do_raw_port, 0); CHECK_EQ_I(out.do_rfc2217_port, 0);
+    CHECK_EQ_I(apply(&c, "fxo_raw_port=8080", &out), SETTINGS_INVALID);
+    CHECK(has(err, "raw_port: 8080 is the status port"));
+    CHECK_EQ_I(apply(&c, "fxo_raw_port=2217&fxo_rfc2217_port=2217", &out), SETTINGS_INVALID);
+    CHECK_EQ_I(apply(&c, "fxo_raw_port=two", &out), SETTINGS_INVALID);
+
+    /* the page of all settings has no room for it, and stays in bounds */
+    {
+        cfg_t w; char msg[SETTINGS_MSG_MAX];
+        worst(&w);
+        memset(msg, '"', sizeof msg - 1); msg[sizeof msg - 1] = '\0';
+        n = settings_render_html(&w, 1, msg, ref, sizeof ref);
+        CHECK(n > 0 && n < SETTINGS_HTML_MAX);
+        CHECK(!has(ref, "fxo_raw_port"));
+    }
+    settings_set_fxo(0);                                        /* back for the other tests */
+}
+
 static void test_port2(void)
 {
     cfg_t c, out;
@@ -1407,6 +1460,7 @@ int main(void)
     test_pages();
     test_port2();
     test_one_port();
+    test_dialout_page();
     test_consoles_page();
     test_services_page();
     test_apply();

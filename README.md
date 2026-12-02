@@ -278,17 +278,19 @@ Netstalgia's own dial-in (`term/`).
 ## The dial-out modem (HT813)
 
 The HT813 has a LINE (FXO) jack as well as its phone jack. There, v90d is
-also a modem for a computer on your network to dial out with. It is on
-two TCP ports of the box's address (the box is on its WAN and LAN jacks
-alike):
+also a modem for a computer on your network to dial out with, reached over
+TCP on the box's address (the box is on its WAN and LAN jacks alike). It is
+**off until you turn it on**: under Phone > Modem (FXO) in the web pages,
+give one or both of its services a TCP port (0 is off). The examples below
+use 2218 and 2217. The modem itself is set by AT commands, as below.
 
-- **2218, raw TCP**: the octets as they are, both ways, as a COM-over-TCP
+- **raw TCP** (2218 here): the octets as they are, both ways, as a COM-over-TCP
   bridge sends them (`nc`, `socat`, a terminal program's TCP connection).
   Closing the connection hangs up.
 
       socat pty,link=/tmp/modem,raw,echo=0 tcp:192.168.1.2:2218   # a serial port for pppd
 
-- **2217, telnet with the Com Port Control Option (RFC 2217)**: `telnet
+- **telnet with the Com Port Control Option, RFC 2217** (2217 here): `telnet
   192.168.1.2 2217` to type AT commands, or pyserial's
   `rfc2217://192.168.1.2:2217` URL or a virtual COM port driver that
   speaks RFC 2217, which see the control lines too: DTR off hangs up
