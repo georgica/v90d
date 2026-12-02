@@ -3600,3 +3600,19 @@ data mode. The fixes from the review have not been run on a box.
 - Tests: srv test_webtv (VJ offered on a WebTV port; the box's call still
   reaches IP). All v90d host groups (36) pass.
 - Bench: pending (a pre-release until then).
+
+## 0.15.0: libv90modem 0.8.0
+
+- The modem moves to libv90modem 0.8.0 (release asset sha256
+  a5d0277816364a34bf38d127c9e6a77b9db2c32374ad970f9d9c0a2ffe43d40c). New ABI
+  (libv90modem.so.0.8): the config, K56flex and diag structs grew and the
+  modem's memory is 106256 octets on the box, inside V90M_MEM_SIZE; v90d uses
+  them by header only, so a rebuild is the whole change.
+- What callers get: the V.90 upstream rate picked from a measurement that
+  matches the data (it was some 3 dB high, so lines with a good downstream
+  dropped or retrained upstream); V.34 at 3429 baud; HT813 and other long-
+  delay dial-out (Phase 2 with echo delay ~270); all 0.7.8 fixes.
+- The repos moved to the v9x-labs org: the library download, the README,
+  the firmware page's release link and the update check now say
+  v9x-labs/v90d and v9x-labs/libv90modem (old links redirect).
+- Tests: all v90d host groups pass against 0.8.0. Bench: see the release.

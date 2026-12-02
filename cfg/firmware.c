@@ -95,7 +95,7 @@ int firmware_render_html(const char *version, const char *where, const char *sta
     if (firmware_value(where, "update_avail", v, sizeof v) && v[0]) {
         sb_puts(&b, "<section><h2>Update available</h2>\n<p>Version ");
         sb_html(&b, v, sizeof v, 0);
-        sb_puts(&b, " has been released. <a href=\"https://github.com/georgica/v90d/releases/tag/v");
+        sb_puts(&b, " has been released. <a href=\"https://github.com/v9x-labs/v90d/releases/tag/v");
         sb_html(&b, v, sizeof v, 0);
         sb_puts(&b, "\">Release notes</a>.</p>\n");
         if (scheme == 3) {
