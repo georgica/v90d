@@ -642,7 +642,9 @@ static void call_start(srv_t *s)
          * up on a link that asks for none */
         d.ppp.auth = PPP_AUTH_PAP;
         d.ppp.pap_cb = webtv_pap;
-        d.ppp.no_vj = 1;            /* no VJ header compression either: not tried with a box */
+        /* VJ header compression offered, as DreamPi's pppd does (its
+         * defaults, which WebTV boxes have used for years): on a page of
+         * many small images it saves some 40 octets a packet each way */
     } else if (enc)
         d.ppp.auth = PPP_AUTH_MSCHAPV1 | PPP_AUTH_MSCHAPV2 | PPP_AUTH_CHAP | (c->auth == CFG_AUTH_PAP ? PPP_AUTH_PAP : 0);
     else
