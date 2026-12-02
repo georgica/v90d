@@ -259,7 +259,7 @@ static void test_v22bis_call(void)
         CHECK(h->neg.events[0].stage && strcmp(h->neg.events[0].stage, "tone") == 0);
         CHECK(strcmp(h->neg.events[h->neg.n_events - 1].stage, "data") == 0);
         {
-            const status_t *one[2] = { &S.status, NULL };
+            const status_t *one[STATUS_PORTS] = { &S.status, NULL, NULL };
             CHECK(status_render_call_log(one, 1, h->number, 0, page, sizeof page) > 0);
             printf("%s", page);
         }
@@ -301,7 +301,7 @@ static void test_not_answered(void)
 static void test_silent_caller_log(void)
 {
     cfg_t c; const st_call_t *h; long i; static char page[STATUS_HTML_MAX];
-    const status_t *one[2] = { &S.status, NULL };
+    const status_t *one[STATUS_PORTS] = { &S.status, NULL, NULL };
     base_cfg(&c); c.rings = 0;
     line_init();
     srv_init(&S, &c, 31, lan_rx, NULL);

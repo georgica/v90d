@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "dialout.h"
+#include "srv.h"     /* srv_neg_record and the rest: a line of history as the ports' */
 #include "sintab.h"    /* tel/: the same table as the telephony layer's tones */
 
 #define FS          8000
@@ -107,6 +108,7 @@ static void start_call(dialout_t *d, int answer)
     c.ppp_detect = 0;
     c.ppp.ctx = d;
     dce_init(&d->dce, &c);
+    d->offered = c.modulations;
     d->in_call = 1;
     d->answering = answer;
     d->gave_up = 0;
@@ -454,6 +456,30 @@ static void call_block(dialout_t *d)
     }
 }
 
+/* the call that ended (d->ds as it ended), as a line of history */
+static void record(dialout_t *d)
+{
+    st_call_t *h = &d->call;
+    size_t i, k = 0;
+    int up = d->ds.connect_ms != 0;     /* the modem connected, at some point */
+    memset(h, 0, sizeof *h);
+    h->outgoing = !d->answering;
+    h->tel_result = d->answering ? ST_TEL_ANSWERED : ST_TEL_DIALED;
+    if (!d->answering)          /* the number as dialed, printable */
+        for (i = 0; d->num[i] && k < STATUS_DIALED_MAX; i++)
+            if (d->num[i] > 0x20 && d->num[i] < 0x7f) h->dialed[k++] = d->num[i];
+    h->duration_s = d->ds.call_ms / 1000u;
+    h->modulation = up ? srv_mod_of(d->ds.modulation) : ST_MOD_NONE;
+    /* down: what came from the far end, as for the ports' calls */
+    h->down_bps = up ? (uint32_t)d->ds.rx_bitrate : 0;
+    h->up_bps = up ? (uint32_t)d->ds.bitrate : 0;
+    /* given up (no carrier in time, a key) or ended by ATH or DTR: ours */
+    h->end = d->gave_up && !up ? ST_END_TRAIN_FAILED
+           : d->gave_up || d->ds.end_reason == DCE_END_LOCAL ? ST_END_LOCAL : srv_end_of(&d->ds);
+    srv_neg_record(&d->dce, srv_offered_of(d->offered), &h->neg);
+    d->calls_ended++;
+}
+
 static void call_ended(dialout_t *d)
 {
     dce_neg_t ng;
@@ -470,6 +496,7 @@ static void call_ended(dialout_t *d)
          dce_end_name(d->ds.end_reason), (unsigned)d->ds.call_ms, d->ds.state, d->ds.modulation,
          d->ds.rx_bitrate, d->ds.bitrate, d->ds.snr_db10 / 10, d->ds.snr_db10 % 10,
          d->ds.v42_state, d->ds.v42_reason, d->ds.lapm_rx_i, d->ds.lapm_tx_i, d->ds.lapm_rx_bad);
+    record(d);
     /* after ATH (or DTR): OK; otherwise the carrier went, or never came */
     idle(d, d->state == DIALOUT_HANGUP && !d->gave_up ? R_OK : R_NOCARRIER);
 }

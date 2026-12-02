@@ -388,7 +388,7 @@ static int on_save(void *ctx, const cfg_t *n)
     return 0;
 }
 
-static const char *const tel_name[] = { "answered", "busy", "wrong number", "abandoned", "line dropped", "session limit", "idle timeout" };
+static const char *const tel_name[] = { "answered", "busy", "wrong number", "abandoned", "line dropped", "session limit", "idle timeout", "dialed" };
 static const char *const mod_name[] = { "no carrier", "V.90", "V.34", "V.32bis", "V.22bis", "V.22", "V.21", "V.92", "Bell 103", "Bell 212A" };
 
 /* each PPP control packet of a call, at debug level (set the log level to
@@ -508,7 +508,7 @@ static void log_last_call(int port)
     if (!h) return;
     if (n_ports > 1) snprintf(who, sizeof who, "port %d: ", port + 1);
     logf_(CFG_LOG_INFO, "%scall to \"%s\": %s; %s %u/%u bit/s, %u s",
-          who, h->dialed, (unsigned)h->tel_result < 7 ? tel_name[h->tel_result] : "?",
+          who, h->dialed, (unsigned)h->tel_result < 8 ? tel_name[h->tel_result] : "?",
           (unsigned)h->modulation < sizeof mod_name / sizeof mod_name[0] ? mod_name[h->modulation] : "?",
           (unsigned)h->down_bps, (unsigned)h->up_bps, (unsigned)h->duration_s);
     if (h->neg.valid)
@@ -747,6 +747,7 @@ int main(int argc, char **argv)
     netsvc_apply();
     httpd_init(&H, &live, &S[0].status);
     if (n_ports > 1) httpd_status2(&H, &S[1].status);
+    if (dialsvc_fd() >= 0) httpd_status_fxo(&H, dialsvc_status());
     httpd_on_save(&H, on_save, NULL);
     httpd_on_vpn(&H, netsvc_on_vpn, NULL);
     httpd_on_bbs(&H, bbslink_rows, NULL);

@@ -187,6 +187,7 @@ typedef struct httpd {
     cfg_t          *cfg;
     const status_t *status;
     const status_t *status2;        /* port 2, or NULL */
+    const status_t *status_fxo;     /* the dial-out modem's calls, or NULL */
     int           (*save)(void *ctx, const cfg_t *newcfg);
     int           (*vpn)(void *ctx, const char *profile, size_t len); void *vpn_ctx;
     int           (*diag)(void *ctx, char *buf, size_t cap); void *diag_ctx;    /* GET /log */
@@ -220,6 +221,9 @@ void httpd_init(httpd_t *h, cfg_t *cfg, const status_t *status);
 /* A second telephone port: its status is at /port2 and /status2.json, and
  * the page at / shows both ports. Must outlive the server. */
 void httpd_status2(httpd_t *h, const status_t *status2);
+/* The dial-out modem's line (the HT813's FXO): its calls on the page of
+ * calls, as "FXO", with their logs at /calls/log?port=3 (STATUS_PORT_FXO). */
+void httpd_status_fxo(httpd_t *h, const status_t *fxo);
 
 /* Register what happens when the settings form is posted with acceptable
  * values. save() gets the complete new config (it has passed

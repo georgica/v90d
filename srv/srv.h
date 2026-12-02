@@ -250,4 +250,14 @@ int     srv_ip_up(const srv_t *s);
 /* transmit level: dBm0 to the RMS the modem wants (16-bit sample units) */
 int     srv_level_rms(int dbm0);
 
+/* For a call's line of history (also the dial-out modem's, dialout.h):
+ * the library's modulation bits (V90M_MOD_*) as st_neg_t.offered; a
+ * connection (V90M_CONN_*) as the status page's; how the modem's side of
+ * the call ended (DCE_END_*, as the call ended); and the negotiation log
+ * of the call d, offered being what its modem offered. */
+uint32_t srv_offered_of(unsigned modulations);
+st_mod_t srv_mod_of(int conn);
+st_end_t srv_end_of(const dce_status_t *d);
+void     srv_neg_record(const dce_t *d, uint32_t offered, st_neg_t *h);
+
 #endif

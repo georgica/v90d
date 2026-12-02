@@ -182,7 +182,7 @@ static int call_query(const char *q, size_t n, int *port, uint32_t *number)
         first = i += 5;
         while (i < n && q[i] >= '0' && q[i] <= '9' && v < 100000000u) v = v * 10u + (uint32_t)(q[i++] - '0');
         if (i == first || (i < n && q[i] != '&')) return 0;
-        if (which == 1) *port = v <= 2u ? (int)v : 0;
+        if (which == 1) *port = v <= (uint32_t)STATUS_PORTS ? (int)v : 0;
         else *number = v;
         seen |= which;
         if (i < n) i++;
@@ -209,16 +209,16 @@ static void respond(httpd_t *h, httpd_conn_t *c, int code, int view, int head_on
         }
         break;
     case V_CALLS: {
-        const status_t *both[2];
-        both[0] = h->status; both[1] = h->status2;
+        const status_t *both[STATUS_PORTS];
+        both[0] = h->status; both[1] = h->status2; both[2] = h->status_fxo;
         finish(h, c, code, CT_HTML, NULL, status_render_calls(both, body, HTTPD_BODY_MAX), head_only, now);
         break;
     }
     case V_CALL_LOG:
     case V_CALL_JSON: {
-        const status_t *both[2];
+        const status_t *both[STATUS_PORTS];
         int port, n; uint32_t number;
-        both[0] = h->status; both[1] = h->status2;
+        both[0] = h->status; both[1] = h->status2; both[2] = h->status_fxo;
         n = call_query(h->query, h->query_len, &port, &number)
             ? status_render_call_log(both, port, number, view == V_CALL_JSON, body, HTTPD_BODY_MAX) : STATUS_NO_CALL;
         if (n == STATUS_NO_CALL) respond_text(h, c, 404, NULL, "No log for that call.\n", head_only, now);
@@ -1260,3 +1260,4 @@ fail:
 }
 
 void httpd_status2(httpd_t *h, const status_t *status2) { h->status2 = status2; }
+void httpd_status_fxo(httpd_t *h, const status_t *fxo) { h->status_fxo = fxo; }

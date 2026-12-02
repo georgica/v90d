@@ -25,9 +25,9 @@ static const char *const end_html[]    = { "-", "caller hung up", "carrier lost"
                                            "authentication failed", "closed by peer",
                                            "echo timeout", "cleared locally", "error", "retrain failed" };
 static const char *const tel_json[]    = { "answered", "busy", "wrong_number", "abandoned",
-                                           "dropped", "session_limit", "idle" };
+                                           "dropped", "session_limit", "idle", "dialed" };
 static const char *const tel_html[]    = { "answered", "busy", "wrong number", "abandoned",
-                                           "line dropped", "session limit", "idle timeout" };
+                                           "line dropped", "session limit", "idle timeout", "dialed" };
 
 static const char *name_of(const char *const *names, int count, long v)
 {
@@ -309,11 +309,25 @@ static void hero(sbuf_t *bp, const status_t *s, const char *heading)
 
 static int render(const status_t *s, const status_t *const *ports, int sel, char *buf, size_t cap);
 
-/* one row of a table of calls; port: 1 or 2 in a first cell, 0 for none */
+/* how a call ended: the far end of a call we placed is no caller */
+static const char *end_text(const st_call_t *c, int json)
+{
+    if (c->outgoing && c->end == ST_END_CALLER_HANGUP) return json ? "far_end_hangup" : "far end hung up";
+    return json ? name_of(end_json, COUNT(end_json), (long)c->end) : name_of(end_html, COUNT(end_html), (long)c->end);
+}
+
+/* a port as the page of calls names it: 1, 2, or the dial-out modem's line */
+static void put_port(sbuf_t *b, int port)
+{
+    if (port == STATUS_PORT_FXO) sb_puts(b, "FXO"); else sb_u64(b, (uint64_t)port);
+}
+
+/* one row of a table of calls; port: 1, 2 or STATUS_PORT_FXO in a first
+ * cell, 0 for none */
 static void put_call(sbuf_t *b, const st_call_t *c, int port)
 {
     sb_puts(b, "<tr><td>");
-    if (port) { sb_u64(b, (uint64_t)port); sb_puts(b, "</td><td>"); }
+    if (port) { put_port(b, port); sb_puts(b, "</td><td>"); }
     if (c->start_time) put_time(b, c->start_time, ' ', ""); else sb_putc(b, '-');
     sb_puts(b, "</td><td>");
     put_hms(b, c->duration_s, 0);
@@ -328,7 +342,7 @@ static void put_call(sbuf_t *b, const st_call_t *c, int port)
     sb_puts(b, "</td><td>");
     sb_u64(b, c->up_bps);
     sb_puts(b, "</td><td>");
-    sb_puts(b, name_of(end_html, COUNT(end_html), (long)c->end));
+    sb_puts(b, end_text(c, 0));
     if (port) {                 /* the page of calls: the way to the call's log */
         sb_puts(b, "</td><td>");
         if (c->neg.valid) {
@@ -476,31 +490,34 @@ int status_render_bbs(status_bbs_rows rows, void *ctx, const char *query, size_t
     ".pop input.no[type=button]{background:var(--lb);border-color:var(--ln);color:var(--fg)}" \
     "</style>\n"
 
-int status_render_calls(const status_t *const ports[2], char *buf, size_t cap)
+int status_render_calls(const status_t *const ports[STATUS_PORTS], char *buf, size_t cap)
 {
     sbuf_t b;
-    unsigned at[2] = { 0, 0 }, have[2], rows;
+    unsigned at[STATUS_PORTS] = { 0 }, have[STATUS_PORTS], rows;
+    int p;
 
-    have[0] = kept(ports[0]);
-    have[1] = ports[1] ? kept(ports[1]) : 0;
+    for (p = 0; p < STATUS_PORTS; p++) have[p] = ports[p] ? kept(ports[p]) : 0;
     sb_init(&b, buf, cap);
     page_top(&b, "calls", CALLS_HEAD, PAGE_TAB_CALLS, NULL);
     sb_puts(&b, "<section id=\"calls\"><h2>Call history</h2>\n<div class=\"x\"><table>\n"
                 "<tr><th>Port</th><th>Start (UTC)</th><th>Duration</th><th>Dialed</th><th>Result</th>"
                 "<th>Modulation</th><th>Down bit/s</th><th>Up bit/s</th><th>Ended</th><th>Negotiation</th></tr>\n");
-    /* each port's calls are newest first already: take the newer head */
-    for (rows = 0; rows < STATUS_HISTORY && (at[0] < have[0] || at[1] < have[1]); rows++) {
-        int p;
-        if (at[0] >= have[0]) p = 1;
-        else if (at[1] >= have[1]) p = 0;
-        else p = status_call(ports[1], at[1])->start_time > status_call(ports[0], at[0])->start_time;
-        put_call(&b, status_call(ports[p], at[p]), p + 1);
-        at[p]++;
+    /* each port's calls are newest first already: take the newest head
+     * (the lower port when two began in the same second) */
+    for (rows = 0; rows < STATUS_HISTORY; rows++) {
+        int q = -1;
+        for (p = 0; p < STATUS_PORTS; p++)
+            if (at[p] < have[p] && (q < 0 || status_call(ports[p], at[p])->start_time >
+                                             status_call(ports[q], at[q])->start_time)) q = p;
+        if (q < 0) break;
+        put_call(&b, status_call(ports[q], at[q]), q + 1);
+        at[q]++;
     }
     if (rows == 0) sb_puts(&b, "<tr><td colspan=\"10\">none yet</td></tr>\n");
     sb_puts(&b, "</table></div>\n<p>The last ");
     sb_u64(&b, STATUS_HISTORY);
-    sb_puts(&b, " calls of both ports, newest first. They are kept in memory: a restart of the box empties the list.</p>"
+    sb_puts(&b, ports[2] ? " calls of the ports and of the dial-out modem (FXO), newest first. They are kept"
+                         : " calls of both ports, newest first. They are kept in memory: a restart of the box empties the list.</p>"
                 "</section>\n" PAGE_END);
     return sb_end(&b);
 }
@@ -541,6 +558,9 @@ static const v8_name_t v8_pcm[] = {
 static const char *const basis_text[] = { "", "our fallback, nothing heard from the caller",
                                           "the caller's signal heard", "chosen by V.8",
                                           "V.92 Quick Connect" };
+static const char *const basis_text_out[] = { "", "our fallback, nothing heard from the far end",
+                                              "the far end's signal heard", "chosen by V.8",
+                                              "V.92 Quick Connect" };
 static const char *const basis_tag[]  = { "", "fallback", "heard", "V.8", "QC" };
 static const char *const basis_json[] = { "none", "trying", "heard", "v8", "qc" };
 
@@ -579,7 +599,9 @@ static void call_log_text(sbuf_t *b, const st_call_t *c, int port)
 {
     const st_neg_t *g = &c->neg;
     unsigned i, n = g->n_events > STATUS_NEG_EVENTS ? STATUS_NEG_EVENTS : g->n_events;
-    sb_puts(b, "Port "); sb_u64(b, (uint64_t)port); sb_puts(b, ", call "); sb_u64(b, c->number);
+    if (port == STATUS_PORT_FXO) sb_puts(b, "Dial-out modem (FXO)");
+    else { sb_puts(b, "Port "); sb_u64(b, (uint64_t)port); }
+    sb_puts(b, ", call "); sb_u64(b, c->number);
     if (c->start_time) { sb_puts(b, ", "); put_time(b, c->start_time, ' ', " UTC"); }
     sb_puts(b, "\nDialed: ");
     if (c->dialed[0]) {             /* digits from outside: printable ASCII only */
@@ -587,24 +609,34 @@ static void call_log_text(sbuf_t *b, const st_call_t *c, int port)
             sb_putc(b, c->dialed[i] >= 0x20 && c->dialed[i] <= 0x7e ? c->dialed[i] : '?');
     } else sb_putc(b, '-');
     sb_puts(b, "\nResult: "); sb_puts(b, name_of(tel_html, COUNT(tel_html), (long)c->tel_result));
-    sb_puts(b, "\nEnded: "); sb_puts(b, name_of(end_html, COUNT(end_html), (long)c->end));
+    sb_puts(b, "\nEnded: "); sb_puts(b, end_text(c, 0));
     sb_puts(b, " after "); put_hms(b, c->duration_s, 0);
     sb_puts(b, "\n\nOffered: "); offered_list(b, g->offered, 0);
-    sb_puts(b, "\nCaller used V.8: "); sb_puts(b, g->used_v8 ? "yes" : "no");
-    sb_puts(b, "\nCaller's V.8 menu (CM): ");
-    if (g->far_menu) {
-        v8_menu(b, g->cm_modes, g->cm_pcm, 0);
-        sb_puts(b, "\nOur joint menu (JM): "); v8_menu(b, g->jm_modes, g->jm_pcm, 0);
-    } else sb_puts(b, g->quick_connect ? "none (V.92 Quick Connect)" : "not received");
+    if (c->outgoing) {          /* we called: the CM was ours, the JM the far end's */
+        sb_puts(b, "\nV.8 used: "); sb_puts(b, g->used_v8 ? "yes" : "no");
+        if (g->far_menu) {      /* (the library tells the menus once the JM has come) */
+            sb_puts(b, "\nOur V.8 menu (CM): "); v8_menu(b, g->cm_modes, g->cm_pcm, 0);
+            sb_puts(b, "\nThe far end's joint menu (JM): "); v8_menu(b, g->jm_modes, g->jm_pcm, 0);
+        } else sb_puts(b, "\nThe far end's joint menu (JM): none came back");
+    } else {
+        sb_puts(b, "\nCaller used V.8: "); sb_puts(b, g->used_v8 ? "yes" : "no");
+        sb_puts(b, "\nCaller's V.8 menu (CM): ");
+        if (g->far_menu) {
+            v8_menu(b, g->cm_modes, g->cm_pcm, 0);
+            sb_puts(b, "\nOur joint menu (JM): "); v8_menu(b, g->jm_modes, g->jm_pcm, 0);
+        } else sb_puts(b, g->quick_connect ? "none (V.92 Quick Connect)" : "not received");
+    }
     sb_puts(b, "\nFurthest stage: "); sb_puts(b, known(g->stage));
     sb_puts(b, "\nModulation chosen: "); sb_puts(b, known(g->modulation));
     sb_puts(b, "\nLast on: ");
     if (g->basis > ST_BASIS_NONE && g->basis < COUNT(basis_text)) {
-        sb_puts(b, known(g->trying)); sb_puts(b, " ("); sb_puts(b, basis_text[g->basis]); sb_putc(b, ')');
+        sb_puts(b, known(g->trying)); sb_puts(b, " (");
+        sb_puts(b, (c->outgoing ? basis_text_out : basis_text)[g->basis]); sb_putc(b, ')');
     } else sb_puts(b, "nothing");
     sb_puts(b, "\nData mode reached: "); sb_puts(b, g->data_reached ? "yes" : "no");
     sb_puts(b, "\nModem error: "); sb_puts(b, known(g->error));
-    sb_puts(b, "\n\nTimeline (seconds after the answer, up to data mode)\n");
+    sb_puts(b, c->outgoing ? "\n\nTimeline (seconds after the modem started, once dialed, up to data mode)\n"
+                           : "\n\nTimeline (seconds after the answer, up to data mode)\n");
     for (i = 0; i < n; i++) {
         const st_neg_event_t *e = &g->events[i];
         if (g->dropped && i == n - 1u) { sb_puts(b, "  ... "); sb_u64(b, g->dropped); sb_puts(b, " changes not kept\n"); }
@@ -628,11 +660,12 @@ static void call_log_json(sbuf_t *b, const st_call_t *c, int port)
     sb_putc(b, '{');
     j_num(b, "port", (uint64_t)port, ",");
     j_num(b, "number", c->number, ",");
+    j_key(b, "outgoing"); sb_puts(b, c->outgoing ? "true," : "false,");
     j_num(b, "start_unix", c->start_time, ",");
     j_num(b, "duration_s", c->duration_s, ",");
     j_key(b, "dialed"); json_text(b, c->dialed, sizeof c->dialed); sb_putc(b, ',');
     j_str(b, "tel_result", name_of(tel_json, COUNT(tel_json), (long)c->tel_result), ",");
-    j_str(b, "end", name_of(end_json, COUNT(end_json), (long)c->end), ",");
+    j_str(b, "end", end_text(c, 1), ",");
     j_key(b, "offered"); sb_putc(b, '['); offered_list(b, g->offered, 1); sb_puts(b, "],");
     j_key(b, "used_v8"); sb_puts(b, g->used_v8 ? "true," : "false,");
     j_key(b, "quick_connect"); sb_puts(b, g->quick_connect ? "true," : "false,");
@@ -664,13 +697,13 @@ static void call_log_json(sbuf_t *b, const st_call_t *c, int port)
     sb_puts(b, "]}\n");
 }
 
-int status_render_call_log(const status_t *const ports[2], int port, uint32_t number, int json,
+int status_render_call_log(const status_t *const ports[STATUS_PORTS], int port, uint32_t number, int json,
                            char *buf, size_t cap)
 {
     const st_call_t *c = NULL;
     sbuf_t b;
     unsigned i;
-    if ((port == 1 || port == 2) && ports[port - 1])
+    if (port >= 1 && port <= STATUS_PORTS && ports[port - 1])
         for (i = 0; (c = status_call(ports[port - 1], i)) != NULL && c->number != number; i++) { }
     if (!c || !c->neg.valid) return STATUS_NO_CALL;
     sb_init(&b, buf, cap);

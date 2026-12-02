@@ -78,7 +78,8 @@ typedef enum {
     ST_TEL_ABANDONED,       /* caller hung up before we answered */
     ST_TEL_DROPPED,         /* simulated line drop (drop_mean) */
     ST_TEL_SESSION_LIMIT,   /* session_limit reached */
-    ST_TEL_IDLE             /* idle_timeout reached */
+    ST_TEL_IDLE,            /* idle_timeout reached */
+    ST_TEL_DIALED           /* the dial-out modem dialed and its modem ran (outgoing) */
 } st_tel_t;
 
 /* How the modem's start-up of an answered call went: the negotiation log.
@@ -138,6 +139,9 @@ typedef struct {
                                = not known; the renderers stop at NUL or at
                                21 octets */
     int      tel_result;    /* ST_TEL_* */
+    int      outgoing;      /* the dial-out modem's call (the FXO line): we
+                               called, so the CM was ours and the JM the far
+                               end's, and down is what came from the far end */
     st_neg_t neg;
 } st_call_t;
 
@@ -197,9 +201,13 @@ int status_render_ports(const status_t *const ports[2], int sel, char *buf, size
 /* The page of the last calls: the newest STATUS_HISTORY finished calls of
  * both ports in one table, newest first (by the time they began; port 1
  * first when two began in the same second), each with the port it came in
- * on. ports[1] is NULL on a box with one port. The history lives in memory:
- * a restart of the box empties it. */
-int status_render_calls(const status_t *const ports[2], char *buf, size_t cap);
+ * on. ports[1] is NULL on a box with one port; ports[2] is the dial-out
+ * modem's line (the HT813's FXO), "FXO" in the table and port
+ * STATUS_PORT_FXO for its logs, NULL on a box without one. The history
+ * lives in memory: a restart of the box empties it. */
+#define STATUS_PORTS    3
+#define STATUS_PORT_FXO 3
+int status_render_calls(const status_t *const ports[STATUS_PORTS], char *buf, size_t cap);
 /* The BBS page: what to dial for the bulletin boards, and the boards, in
  * pages of STATUS_BBS_PAGE with a search. rows writes the boards that
  * answer the search q (letters in lower case and digits, "" = all) as <tr>
@@ -214,12 +222,12 @@ int status_render_calls(const status_t *const ports[2], char *buf, size_t cap);
 typedef size_t (*status_bbs_rows)(void *ctx, const char *q, int skip, int max, char *buf, size_t cap, int *shown, int *left);
 int status_render_bbs(status_bbs_rows rows, void *ctx, const char *query, size_t qlen, char *buf, size_t cap);
 int status_render_json(const status_t *s, char *buf, size_t cap);
-/* The negotiation log of call `number` of port 1 or 2 (ports as for
- * status_render_calls), as plain text or as a JSON object. Returns the
+/* The negotiation log of call `number` of port 1, 2 or STATUS_PORT_FXO
+ * (ports as for status_render_calls), as plain text or as a JSON object. Returns the
  * length, -1 if it did not fit, or STATUS_NO_CALL when the history has no
  * such call or the call has no log. */
 #define STATUS_NO_CALL (-2)
-int status_render_call_log(const status_t *const ports[2], int port, uint32_t number, int json,
+int status_render_call_log(const status_t *const ports[STATUS_PORTS], int port, uint32_t number, int json,
                            char *buf, size_t cap);
 
 #endif

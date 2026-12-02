@@ -490,7 +490,7 @@ static int own_number(const cfg_t *c, const char *dialed)
 }
 
 /* the library's modulation bits as the status page's */
-static uint32_t offered_of(unsigned m)
+uint32_t srv_offered_of(unsigned m)
 {
     static const struct { unsigned bit; uint32_t st; } t[] = {
         { V90M_MOD_V92, 1u << ST_MOD_V92 }, { V90M_MOD_V90, 1u << ST_MOD_V90 }, { V90M_MOD_X2, 1u << ST_MOD_X2 },
@@ -518,13 +518,13 @@ typedef char neg_values_same[(NEG_SAME(ST_V8_V34, V90M_V8_V34) && NEG_SAME(ST_V8
     && NEG_SAME(ST_BASIS_V8, V90M_BASIS_V8) && NEG_SAME(ST_BASIS_QC, V90M_BASIS_QC)) ? 1 : -1];
 
 /* the negotiation log of the call that ended, for its line of history */
-static void neg_history(const srv_t *s, st_neg_t *h)
+void srv_neg_record(const dce_t *d, uint32_t offered, st_neg_t *h)
 {
     dce_neg_t n;
     unsigned i;
-    dce_get_neg(&s->dce, &n);
+    dce_get_neg(d, &n);
     h->valid = 1;
-    h->offered = s->neg_offered;
+    h->offered = offered;
     h->used_v8 = n.used_v8; h->data_reached = n.data_reached;
     h->stage = n.phase; h->modulation = n.selected; h->error = n.error;
     h->trying = n.trying; h->basis = n.basis;
@@ -710,12 +710,12 @@ static void call_start(srv_t *s)
         d.raw_rx = raw_from_caller; d.raw_ec = 1; d.ppp_detect = 1;
     }
     dce_init(&s->dce, &d);
-    s->neg_offered = offered_of(d.modulations);
+    s->neg_offered = srv_offered_of(d.modulations);
     dce_get_status(&s->dce, &s->ds);
     s->in_call = 1; s->hangup_sent = 0;
 }
 
-static st_mod_t mod_of(int m)
+st_mod_t srv_mod_of(int m)
 {
     switch (m) {
     case V90M_CONN_V90: return ST_MOD_V90;
@@ -753,7 +753,7 @@ static void refresh(srv_t *s)
         st->rtd_ms = 0; st->rx_level_x10 = 0; st->snr_x10 = 0;
         return;
     }
-    st->modulation = d->modem_connected ? mod_of(d->modulation) : ST_MOD_NONE;
+    st->modulation = d->modem_connected ? srv_mod_of(d->modulation) : ST_MOD_NONE;
     st->down_bps = d->modem_connected ? (uint32_t)d->bitrate : 0;
     st->up_bps = d->modem_connected ? (uint32_t)d->rx_bitrate : 0;
     st->snr_x10 = d->modem_connected && d->snr_db10 > 0 ? d->snr_db10 : 0;
@@ -782,6 +782,22 @@ static void refresh(srv_t *s)
     st->comp_rx_in = d->ppp_counters.comp_rx_in; st->comp_rx_out = d->ppp_counters.comp_rx_out;
 }
 
+/* how the modem's side of a call ended, for its line of history */
+st_end_t srv_end_of(const dce_status_t *d)
+{
+    switch (d->end_reason) {
+    case DCE_END_NO_CARRIER: return ST_END_TRAIN_FAILED;
+    case DCE_END_CARRIER_LOST: return ST_END_CARRIER_LOST;
+    case DCE_END_RETRAIN_FAILED: return ST_END_RETRAIN_FAILED;
+    case DCE_END_AUTH_FAILED: return ST_END_AUTH_FAILED;
+    case DCE_END_PEER_CLOSED: case DCE_END_V42_RELEASED: return ST_END_PPP_CLOSED;
+    case DCE_END_PPP_FAILED: return d->ppp_end == PPP_END_KEEPALIVE ? ST_END_ECHO_TIMEOUT : ST_END_ERROR;
+    case DCE_END_LOCAL: return ST_END_LOCAL;
+    case DCE_END_CLEARDOWN: return ST_END_CALLER_HANGUP;
+    default: return ST_END_ERROR;
+    }
+}
+
 /* the line is back on hook: one line of history for what happened */
 typedef char neg_events_fit[STATUS_NEG_EVENTS >= DCE_NEG_EVENTS ? 1 : -1];
 
@@ -792,10 +808,10 @@ static void episode_end(srv_t *s)
     memset(&h, 0, sizeof h);
     memcpy(h.dialed, s->tel.dialed, STATUS_DIALED_MAX); h.dialed[STATUS_DIALED_MAX] = 0;
     if (s->tel.answered_this) {
-        if (s->neg_offered) neg_history(s, &h.neg);
+        if (s->neg_offered) srv_neg_record(&s->dce, s->neg_offered, &h.neg);
         h.start_time = s->call_start;
         h.duration_s = s->call_s;
-        h.modulation = mod_of(d->modulation);
+        h.modulation = srv_mod_of(d->modulation);
         h.down_bps = (uint32_t)d->bitrate; h.up_bps = (uint32_t)d->rx_bitrate;
         switch (s->tel.end) {
         case TEL_END_DROP:  h.tel_result = ST_TEL_DROPPED; h.end = ST_END_LOCAL; break;
@@ -804,17 +820,7 @@ static void episode_end(srv_t *s)
         case TEL_END_CALLER: h.tel_result = ST_TEL_ANSWERED; h.end = ST_END_CALLER_HANGUP; break;
         default:
             h.tel_result = ST_TEL_ANSWERED;
-            switch (d->end_reason) {
-            case DCE_END_NO_CARRIER: h.end = ST_END_TRAIN_FAILED; break;
-            case DCE_END_CARRIER_LOST: h.end = ST_END_CARRIER_LOST; break;
-            case DCE_END_RETRAIN_FAILED: h.end = ST_END_RETRAIN_FAILED; break;
-            case DCE_END_AUTH_FAILED: h.end = ST_END_AUTH_FAILED; break;
-            case DCE_END_PEER_CLOSED: case DCE_END_V42_RELEASED: h.end = ST_END_PPP_CLOSED; break;
-            case DCE_END_PPP_FAILED: h.end = d->ppp_end == PPP_END_KEEPALIVE ? ST_END_ECHO_TIMEOUT : ST_END_ERROR; break;
-            case DCE_END_LOCAL: h.end = ST_END_LOCAL; break;
-            case DCE_END_CLEARDOWN: h.end = ST_END_CALLER_HANGUP; break;
-            default: h.end = ST_END_ERROR; break;
-            }
+            h.end = srv_end_of(d);
             break;
         }
     } else {

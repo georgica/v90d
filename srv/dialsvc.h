@@ -12,6 +12,7 @@
 #include <stdint.h>
 #include "dce.h"
 #include "config.h"
+#include "status.h"
 
 /* Where the calling modem's echo canceller (12 ms long) starts: samples
  * from a codeword handed to the line until its echo can come back
@@ -38,6 +39,9 @@ int  dialsvc_open(const char *dev, const dce_cfg_t *base);
  * until it leaves). The modem's own settings (modulations and the rest)
  * are the host's, by AT commands. Nothing without an open line. */
 void dialsvc_apply(const cfg_t *c);
+/* The dial-out modem's calls, each as it ended, with its negotiation log
+ * (for the page of calls; httpd_status_fxo). Empty until dialsvc_open. */
+const status_t *dialsvc_status(void);
 /* the line is off hook or a call is under way (no flash writes now) */
 int  dialsvc_in_use(void);
 /* the line's descriptor for poll(), -1 when not open */
