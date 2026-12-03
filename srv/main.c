@@ -598,6 +598,25 @@ static void usage(void)
     exit(2);
 }
 
+/* the box's model for the web pages ("HT802"), from its device tree
+ * ("Grandstream HT802 (v90d)"); none on a box whose tree does not say */
+static void read_model(void)
+{
+    static char model[24];
+    char line[96];
+    const char *p;
+    size_t n;
+    FILE *f = fopen("/proc/device-tree/model", "r");
+    if (!f) return;
+    if (fgets(line, sizeof line, f)) {
+        p = strstr(line, "HT8");
+        if (!p) p = strstr(line, "OBi");
+        n = p ? strcspn(p, " (\n") : 0;
+        if (n && n < sizeof model) { memcpy(model, p, n); model[n] = 0; status_model(model); }
+    }
+    fclose(f);
+}
+
 int main(int argc, char **argv)
 {
     static uint8_t pending[PORTS][1600]; static ssize_t pending_n[PORTS];
@@ -747,6 +766,7 @@ int main(int argc, char **argv)
     netsvc_apply();
     httpd_init(&H, &live, &S[0].status);
     if (n_ports > 1) httpd_status2(&H, &S[1].status);
+    read_model();
     httpd_on_save(&H, on_save, NULL);
     httpd_on_vpn(&H, netsvc_on_vpn, NULL);
     httpd_on_bbs(&H, bbslink_rows, NULL);

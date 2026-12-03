@@ -21,8 +21,17 @@
  * a wrong Ethernet setting cannot lock anybody out (fw/rcS sets it up) */
 #define PAGE_RESCUE_IP "169.254.90.1"
 
-#define PAGE_CSS \
-    "<style>" \
+/* the mark in the header: a box with three lamps and two antennas */
+#define PAGE_LOGO \
+    "<svg width=\"40\" height=\"40\" viewBox=\"0 0 40 40\" aria-hidden=\"true\">" \
+    "<rect x=\"3\" y=\"14\" width=\"34\" height=\"14\" rx=\"2\" fill=\"#0b3a52\"/>" \
+    "<circle cx=\"10\" cy=\"21\" r=\"2\" fill=\"#5ee07a\"/><circle cx=\"16\" cy=\"21\" r=\"2\" fill=\"#5ee07a\"/>" \
+    "<circle cx=\"22\" cy=\"21\" r=\"2\" fill=\"#f2b33d\"/>" \
+    "<path d=\"M12 14 L9 5 M28 14 L31 5\" stroke=\"#3d7590\" stroke-width=\"2.5\" stroke-linecap=\"round\"/></svg>"
+
+/* The style sheet, served at /ui.css (httpd.c): one copy in the browser's
+ * cache for all the pages, which stay small */
+#define PAGE_STYLE \
     ":root{color-scheme:light dark;--bg:#e9ecef;--pn:#fff;--fg:#141d23;--mu:#4a5760;--lb:#33414b;" \
     "--ln:#c8cfd5;--sf:#e3e7ea;--hd:#0b3a52;--tb:#154d6a;--sd:#d8e6ee;--ac:#f2b33d;--lk:#0b5c84;" \
     "--ok:#1e7b34;--er:#b3261e;--id:#6b7780}" \
@@ -35,12 +44,9 @@
     ".fr{max-width:1100px;margin:0 auto;background:var(--pn);border:1px solid var(--ln)}" \
     "header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 16px;" \
     "padding:10px 18px;border-bottom:1px solid var(--ln)}" \
-    "h1{margin:0;display:flex;align-items:center;gap:12px;font-size:22px;color:var(--fg);letter-spacing:.02em}" \
-    "h1 i{width:34px;height:14px;border-radius:2px;background:var(--hd);" \
-    "box-shadow:inset 6px 0 0 -2px var(--hd),0 0 0 1px var(--lk);position:relative}" \
-    "h1 i:after{content:'';position:absolute;left:6px;top:5px;width:4px;height:4px;border-radius:50%;" \
-    "background:#5ee07a;box-shadow:6px 0 #5ee07a,12px 0 var(--ac)}" \
-    "h1 small{display:block;font-size:11px;font-weight:400;letter-spacing:0;color:var(--mu)}" \
+    "h1{margin:0;display:grid;grid-template-columns:auto auto;column-gap:12px;align-items:center;" \
+    "font-size:22px;line-height:1.1;color:var(--fg);letter-spacing:.02em}h1 svg{grid-row:span 2}" \
+    "h1 small{font-size:11px;font-weight:400;letter-spacing:0;color:var(--mu)}" \
     "header p{margin:0;font-size:11px;color:var(--lb);text-align:right}" \
     "nav.tb{display:flex;flex-wrap:wrap;background:var(--tb);border-bottom:3px solid var(--hd)}" \
     "nav.tb a,nav.tb b{display:inline-flex;align-items:center;justify-content:center;min-height:44px;" \
@@ -56,12 +62,31 @@
     "font-weight:700;color:var(--sd);text-decoration:none;border-left:4px solid transparent}" \
     "aside a:hover{background:var(--tb);color:#fff}" \
     "aside b{background:var(--pn);color:var(--fg);border-left-color:var(--ac)}" \
+    "aside .pn{margin:0 12px 12px;background:#0f4561;border:1px solid #2a6584;border-radius:3px;" \
+    "color:#fff;font-size:12px}" \
+    "aside .pn small{margin:0;padding:10px 10px 8px;font-size:10px;font-weight:700;letter-spacing:.12em;color:#8fb3c6}" \
+    ".fp{display:flex;justify-content:space-between;margin:0 10px 10px;padding:8px 10px;background:#08293a;border-radius:3px}" \
+    ".led{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:9px;font-weight:700;color:#a9c6d6}" \
+    ".led i{width:10px;height:10px;border-radius:50%;background:#2c3e48;border:1px solid #47606e}" \
+    ".led i.lg{background:#5ee07a;border-color:#5ee07a;box-shadow:0 0 6px #5ee07a}" \
+    ".led i.la{background:#f2b33d;border-color:#f2b33d;box-shadow:0 0 6px #f2b33d}" \
+    ".sl{display:flex;justify-content:space-between;gap:8px;padding:6px 10px;border-top:1px solid #2a6584}" \
+    ".sl:first-child{border-top:0}.sl span:first-child{color:#a9c6d6}.sl b{color:#5ee07a}" \
+    "aside a.rf{justify-content:center;margin:14px 12px 0;border:1px solid var(--hd);border-radius:3px;" \
+    "background:var(--lk);color:#fff}aside a.rf:hover{background:#0a4f72}" \
     "main{flex:999 1 560px;min-width:0;padding:16px 18px 20px}" \
     "template{display:none}" \
     "input.def{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}" \
     "section,.k{background:var(--pn);border:1px solid var(--ln);overflow:hidden}" \
     "section{margin-bottom:16px}" \
-    "h2{margin:0;padding:6px 12px;font-size:13px;color:#fff;background:var(--hd)}" \
+    "h2{margin:0;display:flex;justify-content:space-between;align-items:center;gap:8px;" \
+    "padding:6px 12px;font-size:13px;color:#fff;background:var(--hd)}" \
+    "h2.id{background:#4f5e68}" \
+    ".hp{background:var(--sf)}.hp h2{background:var(--ln);color:var(--fg)}" \
+    ".bb{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin:0 -18px -20px;padding:14px 18px;" \
+    "background:var(--sf);border-top:1px solid var(--ln)}" \
+    ".bb a{display:inline-flex;align-items:center;min-height:40px;padding:0 18px;font-weight:700;font-size:12px;" \
+    "color:var(--fg);background:var(--sf);border:1px solid #7d8a94;border-radius:3px;text-decoration:none}" \
     "table{border-collapse:collapse;width:100%}" \
     "th,td{padding:5px 14px;text-align:left;vertical-align:top;border-top:1px solid var(--sf)}" \
     "tr:first-child>*{border-top:0}" \
@@ -83,7 +108,8 @@
     ".k b{font-size:22px;color:var(--fg);font-variant-numeric:tabular-nums}" \
     ".m{height:6px;margin-top:8px;background:var(--sf);overflow:hidden}" \
     ".m i{display:block;height:100%;background:var(--lk)}" \
-    ".hero{padding:12px 14px;border-left:4px solid var(--hd)}" \
+    "main>p.sw{padding:0;background:none;border:0}" \
+    "section>form>p{margin:10px 14px}" \
     ".b{display:inline-block;padding:1px 8px;border-radius:2px;font-size:11px;font-weight:700;" \
     "letter-spacing:.06em;text-transform:uppercase;background:var(--id);color:#fff}" \
     ".s1,.s2,.s4{background:var(--ac);color:#141d23}" \
@@ -105,8 +131,7 @@
     "border-top:1px solid var(--ln);text-align:center}" \
     "@media(max-width:640px){body{padding:0}aside{max-width:none}aside nav{display:flex;flex-wrap:wrap}" \
     "aside a,aside b{border-left:0;border-bottom:3px solid transparent}aside b{border-bottom-color:var(--ac)}" \
-    "th{text-align:left}}" \
-    "</style>\n"
+    "th{text-align:left}}"
 
 /* The head and the frame down to the open <main>. title: after the name in
  * <title>; head: more lines for <head>; active: the tab of this page (the
@@ -126,24 +151,33 @@ extern int page_consoles_tab;   /* a port uses the dreamcast or saturn service *
  * (FXO), and the page of the phone ports' modem is called Modem (FXS).
  * Set once at start (settings_set_fxo); defined in status.c. */
 extern int page_fxo_tab;
-/* The frame, laid out as a router's set-up pages: the name and the firmware
- * at the top, a row of tabs for the sections, and down the left the pages of
- * the section this page is in. A tab leads to its section's first page, so
- * every page is two links away with no script and no hover. */
+/* The top of the left column on every page: the box's lamps and its lines
+ * at a glance. Drawn by whoever knows the lines (status.c, status_side)
+ * before a page is made; NULL draws nothing (the flash tools, the tests). */
+extern void (*page_side)(sbuf_t *b);
+/* the box's model as the header names it ("HT802"); NULL: not named */
+extern const char *page_model;
+/* The frame, laid out as a router's set-up pages: the name, the firmware
+ * and the model at the top; a row of tabs, one per section; down the left
+ * the lamps, the lines at a glance and the pages of this section, then
+ * Refresh. A tab leads to its section's first page, so every page is two
+ * links away with no script and no hover. */
 static inline void page_top(sbuf_t *b, const char *title, const char *head, int active, const char *alone)
 {
     static const struct { const char *href, *label; } tabs[] = {
-        { "/", "Dashboard" }, { "/line", "Line" }, { "/modem", "Modem" }, { "/users", "Users" },
+        { "/", "Lines" }, { "/line", "Line Settings" }, { "/modem", "Modem Settings" }, { "/users", "Users" },
         { "/network", "Network" }, { "/system", "System" }, { "/firmware", "Firmware" },
-        { "/calls", "Calls" }, { "/dreamcast", "Consoles" }, { "/bbs", "BBS" },
+        { "/calls", "Call Log" }, { "/dreamcast", "Consoles" }, { "/bbs", "BBS" },
         { "/services", "Numbers" }, { "/dialout", "Modem (FXO)" },
     };
     /* the sections and their pages, in the order they are shown; -1 ends a section */
-    static const struct { const char *label; signed char tab[5]; } sections[] = {
-        { "Status",   { 0, 7, -1 } },
-        { "Phone",    { 1, 2, PAGE_TAB_FXO, 3, -1 } },
-        { "Services", { PAGE_TAB_BBS, PAGE_TAB_SERVICES, PAGE_TAB_CONSOLES, -1 } },
-        { "System",   { 4, 5, PAGE_TAB_FIRMWARE, -1 } },
+    static const struct { const char *label; signed char tab[4]; } sections[] = {
+        { "Status",         { 0, 7, -1 } },
+        { "Phone Lines",    { 1, PAGE_TAB_FXO, -1 } },
+        { "Modem",          { 2, -1 } },
+        { "Users",          { 3, -1 } },
+        { "Services",       { PAGE_TAB_BBS, PAGE_TAB_SERVICES, PAGE_TAB_CONSOLES, -1 } },
+        { "Administration", { 4, 5, PAGE_TAB_FIRMWARE, -1 } },
     };
     int s, k, here = -1;
 
@@ -151,10 +185,15 @@ static inline void page_top(sbuf_t *b, const char *title, const char *head, int 
     sb_puts(b, head);
     sb_puts(b, "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n"
                "<title>" PAGE_NAME " "); sb_puts(b, title);
-    sb_puts(b, "</title>\n" PAGE_CSS "<script src=\"/ui.js?v=" V90D_VERSION "\" defer></script>\n</head><body>\n"
-               "<div class=\"fr\"><header><h1><i></i>" PAGE_NAME "<small>Dial-up Access Server</small></h1>"
+    sb_puts(b, "</title>\n<link rel=\"stylesheet\" href=\"/ui.css?v=" V90D_VERSION "\">\n"
+               "<script src=\"/ui.js?v=" V90D_VERSION "\" defer></script>\n</head><body>\n"
+               "<div class=\"fr\"><header><h1>" PAGE_LOGO PAGE_NAME "<small>Dial-up Access Server &middot; v90d</small></h1>"
                "<p>Firmware Version: <b>" V90D_VERSION "</b>");
-    if (!alone) sb_puts(b, "<br><a href=\"/logout\">Log out</a>");
+    if (!alone) {
+        sb_puts(b, "<br>");
+        if (page_model) { sb_puts(b, "Model: <b>"); sb_puts(b, page_model); sb_puts(b, "</b> &middot; "); }
+        sb_puts(b, "<a href=\"/logout\">Logout</a>");
+    }
     sb_puts(b, "</p></header>\n<nav class=\"tb\">");
     if (alone) {
         sb_puts(b, "<b>"); sb_puts(b, alone); sb_puts(b, "</b></nav>\n<div class=\"cols\"><main>\n");
@@ -162,7 +201,7 @@ static inline void page_top(sbuf_t *b, const char *title, const char *head, int 
     }
     for (s = 0; s < (int)(sizeof sections / sizeof sections[0]); s++) {
         int first = -1;
-        for (k = 0; k < 5 && sections[s].tab[k] >= 0; k++) {
+        for (k = 0; k < 4 && sections[s].tab[k] >= 0; k++) {
             int i = sections[s].tab[k];
             if (i == PAGE_TAB_CONSOLES && !page_consoles_tab && i != active) continue;
             if (i == PAGE_TAB_FXO && !page_fxo_tab) continue;
@@ -173,10 +212,11 @@ static inline void page_top(sbuf_t *b, const char *title, const char *head, int 
         sb_puts(b, " href=\""); sb_puts(b, tabs[first].href); sb_puts(b, "\">");
         sb_puts(b, sections[s].label); sb_puts(b, "</a>");
     }
-    sb_puts(b, "</nav>\n<div class=\"cols\">");
+    sb_puts(b, "</nav>\n<div class=\"cols\"><aside>");
+    if (page_side) page_side(b);
     if (here >= 0) {
-        sb_puts(b, "<aside><p>"); sb_puts(b, sections[here].label); sb_puts(b, "</p><nav>");
-        for (k = 0; k < 5 && sections[here].tab[k] >= 0; k++) {
+        sb_puts(b, "<p>"); sb_puts(b, sections[here].label); sb_puts(b, "</p><nav>");
+        for (k = 0; k < 4 && sections[here].tab[k] >= 0; k++) {
             int i = sections[here].tab[k];
             const char *label = i == 2 && page_fxo_tab ? "Modem (FXS)" : tabs[i].label;
             if (i == PAGE_TAB_CONSOLES && !page_consoles_tab && i != active) continue;
@@ -187,9 +227,9 @@ static inline void page_top(sbuf_t *b, const char *title, const char *head, int 
                 sb_puts(b, label); sb_puts(b, "</a>");
             }
         }
-        sb_puts(b, "</nav></aside>");
+        sb_puts(b, "</nav><a class=\"rf\" href=\""); sb_puts(b, tabs[active].href); sb_puts(b, "\">Refresh</a>");
     }
-    sb_puts(b, "<main>\n");
+    sb_puts(b, "</aside><main>\n");
 }
 
 /* The pages' one script, served at /ui.js (the policy allows script from

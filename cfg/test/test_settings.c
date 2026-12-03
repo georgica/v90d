@@ -136,10 +136,10 @@ static void test_page(void)
     CHECK(strncmp(html, "<!DOCTYPE html>", 15) == 0);
     CHECK(has(html, "</html>\n"));
     CHECK(has(html, "<title>V.9x-OS settings</title>"));
-    CHECK(has(html, "<h1><i></i>V.9x-OS<small>Dial-up Access Server</small></h1>"));
+    CHECK(has(html, "<h1>" PAGE_LOGO "V.9x-OS<small>Dial-up Access Server &middot; v90d</small></h1>"));
     CHECK(has(html, "<a href=\"/\">Status</a>"));
-    CHECK(has(html, "prefers-color-scheme:dark"));
-    CHECK(has(html, "<a href=\"/line\">Phone</a>") && !has(html, "href=\"/config\""));
+    CHECK(has(html, "<link rel=\"stylesheet\" href=\"/ui.css?v=" V90D_VERSION "\">"));
+    CHECK(has(html, "<a href=\"/line\">Phone Lines</a>") && !has(html, "href=\"/config\""));
     CHECK(has(html, "<small>1 to 10</small>"));
     CHECK(has(html, "<form method=\"post\" action=\"/settings\">"));
     CHECK(has(html, "<input type=\"submit\" value=\"Save\">"));
@@ -610,7 +610,8 @@ static void test_dialout_page(void)
     CHECK(strcmp(settings_page_path(SETTINGS_DIALOUT), "/dialout") == 0);
     CHECK(settings_render_page(&c, SETTINGS_MODEM, 0, NULL, html, sizeof html) > 0);
     CHECK(has(html, "<h2>Modem (FXS)</h2>"));
-    CHECK(has(html, ">Modem (FXS)</b>")); CHECK(has(html, "<a href=\"/dialout\">Modem (FXO)</a>"));
+    CHECK(has(html, ">Modem (FXS)</b>"));         /* the dial-out page sits with the phone lines */
+    CHECK(settings_render_page(&c, SETTINGS_LINE, 0, NULL, html, sizeof html) > 0 && has(html, "<a href=\"/dialout\">Modem (FXO)</a>"));
     CHECK(!has(html, "fxo_raw_port"));
     CHECK(settings_render_page(&c, SETTINGS_DIALOUT, 0, NULL, html, sizeof html) > 0);
     CHECK(has(html, "<h2>Modem (FXO)</h2>")); CHECK(has(html, ">Modem (FXO)</b>"));
@@ -669,7 +670,7 @@ static void test_port2(void)
     CHECK(has(html, "value=\"5559999\"")); CHECK(!has(html, "5551111"));
     CHECK(has(html, "name=\"rings\" size=\"6\" maxlength=\"5\" value=\"3\""));
     CHECK(has(html, "<option value=\"eu\" selected>"));
-    CHECK(has(html, "<b>Line</b>"));
+    CHECK(has(html, "<b>Line Settings</b>"));
     CHECK(!has(html, "name=\"mod_v90\"")); CHECK(!has(html, "name=\"user0\""));
     CHECK(settings_render_page(&c, SETTINGS_MODEM, 0, NULL, html, sizeof html) > 0);
     CHECK(has(html, "<p class=\"sw\"><b>Port 1</b> <a href=\"/modem2\">Port 2</a></p>"));
@@ -681,7 +682,7 @@ static void test_port2(void)
     CHECK(has(html, "name=\"mod_v34\" value=\"1\" checked>"));
     CHECK(has(html, "name=\"max_downstream\" size=\"6\" maxlength=\"5\" value=\"28800\""));
     CHECK(has(html, "<option value=\"on\" selected>On: offer"));
-    CHECK(has(html, "<b>Modem</b>"));
+    CHECK(has(html, "<b>Modem Settings</b>"));
     /* V.92 per port: the same field name, the hidden port=2 says whose it is */
     CHECK_EQ_I(apply(&c, "port=2&v92=off", &out), SETTINGS_OK);
     CHECK_EQ_I(out.port2.v92, 0); CHECK_EQ_I(out.v92, 1);
@@ -745,9 +746,9 @@ static void test_port2(void)
 static void test_pages(void)
 {
     static const struct { int page; const char *path, *tab, *has, *hasnt[4]; } pg[] = {
-        { SETTINGS_LINE,    "/line",    "Line",    "name=\"number\"",
+        { SETTINGS_LINE,    "/line",    "Line Settings", "name=\"number\"",
           { "name=\"mod_v90\"", "name=\"user0\"", "name=\"address\"", "name=\"admin_password\"" } },
-        { SETTINGS_MODEM,   "/modem",   "Modem",   "name=\"mod_v90\"",
+        { SETTINGS_MODEM,   "/modem",   "Modem Settings", "name=\"mod_v90\"",
           { "name=\"number\"", "name=\"user0\"", "name=\"address\"", "name=\"admin_password\"" } },
         { SETTINGS_USERS,   "/users",   "Users",   "name=\"add\" value=\"Add\"",
           { "name=\"number\"", "name=\"mod_v90\"", "name=\"address\"", "name=\"admin_password\"" } },
@@ -770,7 +771,7 @@ static void test_pages(void)
         CHECK(has(html, want));
         CHECK(has(html, pg[i].has));
         for (k = 0; k < 4; k++) CHECK(!has(html, pg[i].hasnt[k]));
-        CHECK(has(html, "<a href=\"/\">Status</a>") && has(html, "href=\"/logout\">Log out</a>"));
+        CHECK(has(html, "<a href=\"/\">Status</a>") && has(html, "href=\"/logout\">Logout</a>"));
         CHECK(!has(html, "href=\"/config\"") && !has(html, "href=\"/settings\""));
         CHECK(has(html, "<input type=\"submit\" value=\"Save\">"));
         /* the restart form is on the system page only */
@@ -1310,7 +1311,7 @@ static void test_services_page(void)
     CHECK(settings_render_html(&c, 0, NULL, html, sizeof html) > 0);
     CHECK(!has(html, "snum0") && has(html, "<a href=\"/bbs\">Services</a>"));
     CHECK(settings_render_page(&c, SETTINGS_SERVICES, 0, NULL, html, sizeof html) > 0);
-    CHECK(has(html, "<aside><p>Services</p><nav><a href=\"/bbs\">BBS</a><b>Numbers</b></nav></aside>"));
+    CHECK(has(html, "<aside><p>Services</p><nav><a href=\"/bbs\">BBS</a><b>Numbers</b></nav>"));
     settings_set_svc_rows(NULL);
     CHECK(settings_render_page(&c, SETTINGS_SERVICES, 0, NULL, html, sizeof html) > 0);
     /* Add on this page too: the numbers there are and one more row */

@@ -177,23 +177,27 @@ static void test_idle(void)
     {
         const char *a = strstr(html, "href=");
         int n_links = 0;
-        CHECK(a != NULL && strncmp(a, "href=\"/logout\">Log out</a>", 26) == 0);
+        CHECK(a != NULL && strncmp(a, "href=\"/ui.css?v=", 16) == 0);    /* first the style sheet */
         for (; a; a = strstr(a + 5, "href=")) { CHECK(a[6] == '/' && a[7] != '/'); n_links++; }
-        CHECK_EQ_I(n_links, 6);                 /* Log out, the four section tabs, Calls beside this page */
+        /* the style sheet, Logout, the six tabs, Call Log and Refresh down
+         * the side, Full log, the two buttons at the foot */
+        CHECK_EQ_I(n_links, 13);
     }
     CHECK(has(html, "<meta http-equiv=\"refresh\" content=\"5\">"));
-    /* the look: light and dark, a header that marks this page, the state
-     * as a badge with a line under it, the call list free to scroll */
-    CHECK(has(html, "prefers-color-scheme:dark"));
-    CHECK(has(html, "<nav class=\"tb\"><a class=\"on\" href=\"/\">Status</a><a href=\"/line\">Phone</a>"));
-    CHECK(has(html, "<aside><p>Status</p><nav><b>Dashboard</b><a href=\"/calls\">Calls</a></nav></aside><main>"));
-    CHECK(has(html, "nav.tb .on,nav.tb b{"));                                          /* the tab of this section */
+    /* the look: the router's frame, the line in a box with its state in
+     * the title bar, the last calls, the buttons at the foot */
+    CHECK(has(html, "<link rel=\"stylesheet\" href=\"/ui.css?v=" V90D_VERSION "\">"));
+    CHECK(has(html, "<nav class=\"tb\"><a class=\"on\" href=\"/\">Status</a><a href=\"/line\">Phone Lines</a>"
+                    "<a href=\"/modem\">Modem</a><a href=\"/users\">Users</a><a href=\"/bbs\">Services</a>"
+                    "<a href=\"/network\">Administration</a></nav>"));
+    CHECK(has(html, "<aside><p>Status</p><nav><b>Lines</b><a href=\"/calls\">Call Log</a></nav>"
+                    "<a class=\"rf\" href=\"/\">Refresh</a></aside><main>"));
     CHECK(has(html, "<title>V.9x-OS status</title>"));
-    CHECK(has(html, "<h1><i></i>V.9x-OS<small>Dial-up Access Server</small></h1>"));
-    CHECK(has(html, "<span class=\"b s0\">idle</span>"));
-    CHECK(has(html, "<p class=\"sum\">No call in progress</p>"));
-    CHECK(has(html, "<small>Downstream</small><b>0</b> bit/s<div class=\"m\"><i style=\"width:0%\"></i></div>"));
-    CHECK(has(html, "<div class=\"k\"><small>Calls</small><b>0</b></div>"));
+    CHECK(has(html, "<h1>" PAGE_LOGO "V.9x-OS<small>Dial-up Access Server &middot; v90d</small></h1>"));
+    CHECK(has(html, "<h2 class=\"id\">Line<span class=\"b s0\">On hook</span></h2>"));
+    CHECK(has(html, "<tr><th>Last Connection</th><td>none yet</td></tr>"));
+    CHECK(has(html, "<tr><td colspan=\"6\">none yet</td></tr>"));          /* no recent calls */
+    CHECK(has(html, "<div class=\"bb\"><a href=\"/calls\">Call Log</a><a href=\"/line\">Line Settings</a></div>"));
     CHECK(!has(html, "Last calls"));                       /* the calls have their own page */
     CHECK(!has(html, "\xe2\x80\x94"));
 }
@@ -299,17 +303,13 @@ static void test_values(void)
 
     CHECK(status_render_html(&s, html, sizeof html) > 0);
     CHECK(has(html, "<td>connected</td>"));
-    CHECK(has(html, "<span class=\"b s3\">connected</span>"));
-    /* the tiles: the figures one looks for first, each rate and the SNR
-     * with a bar (of 56000 and 33600 bit/s, of 45 dB) */
-    CHECK(has(html, "<div class=\"k\"><small>Downstream</small><b>52000</b> bit/s"
-                    "<div class=\"m\"><i style=\"width:92%\"></i></div></div>"));
-    CHECK(has(html, "<div class=\"k\"><small>Upstream</small><b>31200</b> bit/s"
-                    "<div class=\"m\"><i style=\"width:92%\"></i></div></div>"));
-    CHECK(has(html, "<div class=\"k\"><small>Signal to noise</small><b>38.2</b> dB"
-                    "<div class=\"m\"><i style=\"width:84%\"></i></div></div>"));
-    CHECK(has(html, "<div class=\"k\"><small>Uptime</small><b>2d 03:04:05</b></div>"));
-    CHECK(has(html, "<p class=\"sum\">V.90 &middot; 52000 / 31200 bit/s &middot; alice</p>"));
+    /* the line's box: its state in the title bar, then the call on it */
+    CHECK(has(html, "<h2>Line<span class=\"b s3\">Connected</span></h2>"));
+    CHECK(has(html, "<tr><th>Rx / Tx Rate</th><td>52000 / 31200 bit/s</td></tr>"));
+    CHECK(has(html, "<tr><th>Error Control</th><td>LAPM"));
+    CHECK(has(html, "<tr><th>User Name</th><td>alice</td></tr>"));
+    CHECK(has(html, "<tr><th>IP Address</th><td>10.64.64.2</td></tr>"));
+    CHECK(has(html, "<tr><th>Up Time</th><td>2 days, 03:04:05</td></tr>"));
     CHECK(has(html, "<td>V.90</td>"));
     CHECK(has(html, "<td>52000 bit/s</td>"));
     CHECK(has(html, "<td>31200 bit/s</td>"));
@@ -322,7 +322,6 @@ static void test_values(void)
     CHECK(has(html, "<td>10.64.64.1</td>"));
     CHECK(has(html, "<td>123456789012</td>"));
     CHECK(has(html, "<td>18446744073709551615</td>"));
-    CHECK(has(html, "<td>2d 03:04:05</td>"));
 
     /* fixed-point corners */
     s.rx_level_x10 = -5; s.snr_x10 = 0;
@@ -382,9 +381,8 @@ static void test_enums(void)
     /* a V.92 call as the page shows it */
     status_init(&s); s.line = ST_LINE_CONNECTED; s.modulation = ST_MOD_V92; s.down_bps = 52000; s.up_bps = 44000;
     CHECK(status_render_html(&s, html, sizeof html) > 0);
-    CHECK(has(html, "<p class=\"sum\">V.92 &middot; 52000 / 44000 bit/s</p>"));
-    /* the upstream bar is scaled to 48000 for V.92: 44000 is 91% of it */
-    CHECK(has(html, "<small>Upstream</small><b>44000</b> bit/s<div class=\"m\"><i style=\"width:91%\"></i></div></div>"));
+    CHECK(has(html, "<tr><th>Modulation</th><td>V.92</td></tr>"));
+    CHECK(has(html, "<tr><th>Rx / Tx Rate</th><td>52000 / 44000 bit/s</td></tr>"));
     s.modulation = (st_mod_t)12;
     CHECK(status_render_json(&s, json, sizeof json) > 0);
     CHECK(has(json, "\"modulation\":\"unknown\""));
@@ -732,9 +730,10 @@ static void test_ports(void)
     CHECK(n > 0 && (size_t)n == strlen(html));
     CHECK(has(html, "<meta http-equiv=\"refresh\" content=\"5\">"));
     /* both ports at a glance, whichever is selected */
-    CHECK(has(html, "<section class=\"hero\"><h2>Port 1</h2>\n<span class=\"b s0\">idle</span>\n<p class=\"sum\">No call in progress</p></section>"));
-    CHECK(has(html, "<section class=\"hero\"><h2>Port 2</h2>\n<span class=\"b s3\">connected</span>\n"
-                    "<p class=\"sum\">V.34 &middot; 28800 / 26400 bit/s &middot; bob</p></section>"));
+    CHECK(has(html, "<section><h2 class=\"id\">Line 1<span class=\"b s0\">On hook</span></h2>"));
+    CHECK(has(html, "<section><h2>Line 2<span class=\"b s3\">Connected</span></h2>"));
+    CHECK(has(html, "<tr><th>Rx / Tx Rate</th><td>28800 / 26400 bit/s</td></tr>"));
+    CHECK(has(html, "<tr><th>User Name</th><td>bob</td></tr>"));
     CHECK(has(html, "<p class=\"sw\"><b>Port 1</b> <a href=\"/port2\">Port 2</a></p>"));
     /* the details are port 1's */
     CHECK(has(html, "<tr><th>Modulation</th><td>none</td></tr>"));
@@ -742,7 +741,7 @@ static void test_ports(void)
 
     n = status_render_ports(both, 1, html, sizeof html);
     CHECK(n > 0);
-    CHECK(has(html, "<section class=\"hero\"><h2>Port 1</h2>"));
+    CHECK(has(html, "<h2 class=\"id\">Line 1<span class=\"b s0\">On hook</span></h2>"));
     CHECK(has(html, "<p class=\"sw\"><a href=\"/\">Port 1</a> <b>Port 2</b></p>"));
     CHECK(has(html, "<tr><th>Modulation</th><td>V.34</td></tr>"));
     CHECK(has(html, "<tr><th>Calls</th><td>7</td></tr>"));
@@ -791,7 +790,7 @@ static void test_history(void)
     CHECK(has(html, "<tr><th>Port</th><th>Start (UTC)</th><th>Duration</th><th>Dialed</th><th>Result</th>"
                     "<th>Modulation</th><th>Down bit/s</th><th>Up bit/s</th><th>Ended</th><th>Negotiation</th></tr>"));
     CHECK(has(html, "<tr><td colspan=\"10\">none yet</td></tr>"));
-    CHECK(has(html, "<b>Calls</b>"));                      /* its tab is the active one */
+    CHECK(has(html, "<b>Call Log</b>"));                   /* its page is the one marked down the side */
 
     /* port 1: 15 calls at even seconds, port 2: 12 at the odd ones between */
     for (i = 1; i <= 15; i++) {

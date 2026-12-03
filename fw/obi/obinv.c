@@ -51,6 +51,8 @@
 
 int page_consoles_tab;
 int page_fxo_tab;
+void (*page_side)(sbuf_t *b);
+const char *page_model;
 
 #define FLASH_DEV   "/dev/mtd6"         /* "flash0": the whole 16 MiB chip */
 #define FLASH_SIZE  0x1000000u

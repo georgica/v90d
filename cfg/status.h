@@ -194,6 +194,13 @@ int status_render_html(const status_t *s, char *buf, size_t cap);
  * links between the two views (/ and /port2), then everything else about
  * port `sel` (0 or 1). */
 int status_render_ports(const status_t *const ports[2], int sel, char *buf, size_t cap);
+/* What every page shows down its left side, the lamps and the lines at a
+ * glance (page.h, page_side): from these lines, until called again;
+ * port2 NULL on a box with one port, port1 NULL to show none. */
+void status_side(const status_t *port1, const status_t *port2);
+/* the model the header and the lamps name ("HT802"), NULL = none; kept as
+ * a pointer */
+void status_model(const char *model);
 /* The page of the last calls: the newest STATUS_HISTORY finished calls of
  * both ports in one table, newest first (by the time they began; port 1
  * first when two began in the same second), each with the port it came in

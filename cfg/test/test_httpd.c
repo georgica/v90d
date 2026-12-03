@@ -827,7 +827,7 @@ static void test_settings_page(void)
     CHECK_EQ_I(got_eof, 1);
     /* and the status page leads here */
     len = exchange("GET / HTTP/1.0\r\n\r\n", resp, sizeof resp);
-    CHECK(strstr(resp, "<a href=\"/line\">Phone</a>") != NULL);
+    CHECK(strstr(resp, "<a href=\"/line\">Phone Lines</a>") != NULL);
 
     /* the note after a save, only for exactly that query */
     len = exchange("GET /settings?saved=1 HTTP/1.0\r\n\r\n", resp, sizeof resp);
@@ -1021,6 +1021,11 @@ static void test_settings_post(void)
     CHECK(strstr(resp, " connect-src 'self';") != NULL && strstr(resp, "default-src 'none';") != NULL);
     CHECK(strstr(resp, "'data-pop'") != NULL && strstr(resp, "execCommand('copy')") != NULL);
     CHECK(strstr(resp, "location.reload()") != NULL);
+    /* the pages' style sheet the same way: to anyone, kept a day, light and dark */
+    len = exchange("GET /ui.css HTTP/1.0\r\n\r\n", resp, sizeof resp);
+    CHECK(parse_resp(resp, len, &r) && r.code == 200 && strstr(resp, "Content-Type: text/css") != NULL);
+    CHECK(strstr(resp, "Cache-Control: max-age=86400") != NULL && strstr(resp, "style-src 'self' 'unsafe-inline';") != NULL);
+    CHECK(strstr(resp, "prefers-color-scheme:dark") != NULL && strstr(resp, "nav.tb .on,nav.tb b{") != NULL);
     /* the port is the page's: a post to /line2 without port=2, or with it
      * escaped, changes nothing */
     {
@@ -1687,7 +1692,7 @@ static void test_two_ports(void)
     CHECK(strstr(resp, "<h2>Call history</h2>") != NULL && strstr(resp, "<th>Port</th>") != NULL);
     CHECK(strstr(resp, "<a href=\"/calls\">Calls</a>") == NULL);     /* the active tab is no link */
     len = exchange("GET / HTTP/1.0\r\n\r\n", resp, sizeof resp);
-    CHECK(strstr(resp, "<a href=\"/calls\">Calls</a>") != NULL);
+    CHECK(strstr(resp, "<a href=\"/calls\">Call Log</a>") != NULL);
     /* the Dreamcast tab: on every page, and only while a port has that service */
     CHECK(strstr(resp, "/dreamcast") == NULL);
     /* the Consoles tab shows for a dreamcast or a saturn port, and the page
@@ -1703,7 +1708,7 @@ static void test_two_ports(void)
     len = exchange("GET /services HTTP/1.0\r\n\r\n", resp, sizeof resp);
     CHECK(strstr(resp, "<a href=\"/dreamcast\">Consoles</a>") != NULL);         /* down the side of the Services pages */
     len = exchange("GET /bbs HTTP/1.0\r\n\r\n", resp, sizeof resp);
-    CHECK(strstr(resp, "<aside><p>Services</p><nav><b>BBS</b><a href=\"/services\">Numbers</a><a href=\"/dreamcast\">Consoles</a></nav></aside>") != NULL);
+    CHECK(strstr(resp, "<p>Services</p><nav><b>BBS</b><a href=\"/services\">Numbers</a><a href=\"/dreamcast\">Consoles</a></nav>") != NULL);
     CHECK_EQ_I(code_of("GET /saturn HTTP/1.0\r\nHost: 192.168.1.2\r\n\r\n"), 404);   /* no separate Saturn tab */
     C.service = CFG_SERVICE_INTERNET;
     len = exchange("GET /firmware HTTP/1.0\r\n\r\n", resp, sizeof resp);
@@ -2043,7 +2048,7 @@ static void test_login(void)
     CHECK(strstr(resp, "<title>V.9x-OS login</title>") != NULL);
     CHECK(strstr(resp, "<form method=\"post\" action=\"/login\">") != NULL);
     CHECK(strstr(resp, "name=\"user\"") != NULL && strstr(resp, "type=\"password\" name=\"password\"") != NULL);
-    CHECK(strstr(resp, "<nav class=\"tb\"><b>Login</b></nav>") != NULL && strstr(resp, "href=") == NULL);
+    CHECK(strstr(resp, "<nav class=\"tb\"><b>Login</b></nav>") != NULL && strstr(strstr(resp, "href=\"/ui.css") + 5, "href=") == NULL);
     CHECK(strstr(resp, "s3cret") == NULL && strstr(resp, "Set-Cookie") == NULL);
     CHECK(strstr(resp, "Wrong") == NULL);
     CHECK_EQ_I(code_of("DELETE /login HTTP/1.0\r\n\r\n"), 405);
@@ -2089,7 +2094,7 @@ static void test_login(void)
     CHECK(parse_resp(resp, len, &r));
     CHECK_EQ_I(r.code, 200);
     CHECK(strstr(resp, "<form method=\"post\" action=\"/settings\">") != NULL);
-    CHECK(strstr(resp, "href=\"/logout\">Log out</a>") != NULL);
+    CHECK(strstr(resp, "href=\"/logout\">Logout</a>") != NULL);
     snprintf(hdr, sizeof hdr, "Cookie: sid=%s\r\n", sid);
     CHECK_EQ_I(post(hdr, "rings=6"), 303);
     CHECK_EQ_I(C.rings, 6);

@@ -35,6 +35,8 @@
  * tabs every box has */
 int page_consoles_tab;
 int page_fxo_tab;
+void (*page_side)(sbuf_t *b);
+const char *page_model;
 
 #define BODY_MAX (NV_FILE_MAX + 4096u)  /* a file of the largest size inside a form */
 #define RECV_S   20                     /* a browser that sends nothing for this long is gone */

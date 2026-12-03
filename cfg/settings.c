@@ -1108,16 +1108,18 @@ int login_render_html(int failed, char *buf, size_t cap)
 
     sb_init(&b, buf, cap);
     page_top(&b, "login", "", -1, "Login");
-    sb_puts(&b, "<div class=\"lg\"><form method=\"post\" action=\"/login\">\n<section><h2>Log in</h2>\n");
+    /* as a router asks: the box named, the two fields, one button */
+    sb_puts(&b, "<div class=\"lg\"><form method=\"post\" action=\"/login\">\n<section><h2>Authorization Required</h2>\n"
+                "<p>Enter the administrator's user name and password to manage this " PAGE_NAME " dial-up access server.</p>\n");
     if (failed) sb_puts(&b, "<p class=\"err\">Wrong user name or password.</p>\n");
     sb_puts(&b,
         "<table>\n"
-        "<tr><th>User name</th><td><input type=\"text\" name=\"user\" size=\"24\" maxlength=\"32\""
+        "<tr><th>User Name</th><td><input type=\"text\" name=\"user\" size=\"20\" maxlength=\"32\""
         " autocomplete=\"username\" autofocus></td></tr>\n"
-        "<tr><th>Password</th><td><input type=\"password\" name=\"password\" size=\"24\" maxlength=\"64\""
+        "<tr><th>Password</th><td><input type=\"password\" name=\"password\" size=\"20\" maxlength=\"64\""
         " autocomplete=\"current-password\"></td></tr>\n"
         "</table>\n"
-        "<p class=\"act\"><input type=\"submit\" value=\"Log in\"></p></section>\n"
+        "<p class=\"act\"><input type=\"submit\" value=\"Log In\"></p></section>\n"
         "</form></div>\n" PAGE_END);
     return sb_end(&b);
 }

@@ -7,6 +7,8 @@
 
 int page_consoles_tab;      /* page.h */
 int page_fxo_tab;           /* page.h */
+void (*page_side)(sbuf_t *b); /* page.h; status_side */
+const char *page_model;     /* page.h; status_model */
 
 #define COUNT(a) ((int)(sizeof(a) / sizeof((a)[0])))
 
@@ -270,42 +272,6 @@ static void h_ip(sbuf_t *b, const char *label, uint32_t a)
     h_close(b);
 }
 
-/* a tile of the dashboard: label, then the figure in <b> (left open) */
-static void tile_open(sbuf_t *b, const char *label)
-{
-    sb_puts(b, "<div class=\"k\"><small>"); sb_puts(b, label); sb_puts(b, "</small><b>");
-}
-
-/* ... closed by a bar that shows v as a part of max */
-static void tile_bar(sbuf_t *b, uint64_t v, uint64_t max)
-{
-    sb_puts(b, "<div class=\"m\"><i style=\"width:");
-    sb_u64(b, v >= max ? 100u : v * 100u / max);
-    sb_puts(b, "%\"></i></div></div>\n");
-}
-
-/* the state of a line at a glance: a badge, and one line about the call;
- * with a heading when there is more than one line */
-static void hero(sbuf_t *bp, const status_t *s, const char *heading)
-{
-    sb_puts(bp, "<section class=\"hero\">");
-    if (heading) { sb_puts(bp, "<h2>"); sb_puts(bp, heading); sb_puts(bp, "</h2>\n"); }
-    sb_puts(bp, "<span class=\"b s");
-    sb_u64(bp, (uint64_t)(s->line < (unsigned)COUNT(line_names) ? s->line : 0));
-    sb_puts(bp, "\">"); sb_puts(bp, name_of(line_names, COUNT(line_names), (long)s->line));
-    sb_puts(bp, "</span>\n<p class=\"sum\">");
-    if (s->modulation) {
-        sb_puts(bp, name_of(mod_html, COUNT(mod_html), (long)s->modulation));
-        sb_puts(bp, " &middot; "); sb_u64(bp, s->down_bps);
-        sb_puts(bp, " / "); sb_u64(bp, s->up_bps); sb_puts(bp, " bit/s");
-        if (s->peer_name[0]) {
-            sb_puts(bp, " &middot; "); html_text(bp, s->peer_name, sizeof s->peer_name);
-        }
-    } else {
-        sb_puts(bp, s->line ? "Call being set up" : "No call in progress");
-    }
-    sb_puts(bp, "</p></section>\n");
-}
 
 static int render(const status_t *s, const status_t *const *ports, int sel, char *buf, size_t cap);
 
@@ -689,7 +655,129 @@ int status_render_ports(const status_t *const ports[2], int sel, char *buf, size
     return render(ports[sel], ports, sel, buf, cap);
 }
 
-/* the page about line *s; ports: both lines of a two-port box, or NULL */
+/* a line in a box of its own, as a router shows a port: its state in the
+ * title bar, then the call on it, or the last one */
+static void line_box(sbuf_t *b, const status_t *s, const char *title)
+{
+    static const char *const state[] = { "On hook", "Ringing", "Training", "Connected", "Hanging up" };
+    static const char *const svc[] = { "Internet", "Archive (Protoweb)", "Dreamcast", "Saturn", "WebTV" };
+    unsigned l = (unsigned)s->line < COUNT(state) ? (unsigned)s->line : 0u;
+    const st_call_t *last = status_call(s, 0);
+
+    sb_puts(b, "<section><h2"); if (!l) sb_puts(b, " class=\"id\"");
+    sb_puts(b, ">"); sb_puts(b, title); sb_puts(b, "<span class=\"b s"); sb_u64(b, l); sb_puts(b, "\">");
+    sb_puts(b, state[l]); sb_puts(b, "</span></h2>\n<table>\n");
+    h_str(b, "Service", s->service >= 1 && s->service <= 4 ? svc[s->service] : svc[0]);
+    if (s->modulation) {
+        h_str(b, "Modulation", name_of(mod_html, COUNT(mod_html), (long)s->modulation));
+        h_open(b, "Rx / Tx Rate"); sb_u64(b, s->down_bps); sb_puts(b, " / "); sb_u64(b, s->up_bps);
+        sb_puts(b, " bit/s"); h_close(b);
+        h_open(b, "Error Control"); sb_puts(b, name_of(v42_html, COUNT(v42_html), (long)s->v42));
+        if (s->compression) sb_puts(b, ", V.42bis");
+        h_close(b);
+        h_fix(b, "Receive SNR", s->snr_x10, " dB");
+        h_open(b, "User Name");
+        if (s->peer_name[0]) html_text(b, s->peer_name, sizeof s->peer_name); else sb_putc(b, '-');
+        h_close(b);
+        h_ip(b, "IP Address", s->peer_ip);
+    } else if (last) {
+        h_open(b, "Last Connection"); sb_puts(b, name_of(mod_html, COUNT(mod_html), (long)last->modulation));
+        sb_puts(b, ", "); sb_u64(b, last->down_bps); sb_puts(b, " / "); sb_u64(b, last->up_bps);
+        sb_puts(b, " bit/s"); h_close(b);
+        h_open(b, "Last Duration"); put_hms(b, last->duration_s, 0); h_close(b);
+        h_str(b, "How It Ended", name_of(end_html, COUNT(end_html), (long)last->end));
+    } else {
+        h_str(b, "Last Connection", "none yet");
+    }
+    h_num(b, "Calls", s->calls_total, "");
+    sb_puts(b, "</table></section>\n");
+}
+
+/* the last calls of the box, both lines together, newest first */
+#define RECENT_CALLS 5
+static void recent(sbuf_t *b, const status_t *const *ports, const status_t *s)
+{
+    const status_t *p[2];
+    unsigned at[2] = { 0, 0 }, have[2], rows;
+    p[0] = ports ? ports[0] : s; p[1] = ports ? ports[1] : NULL;
+    have[0] = kept(p[0]); have[1] = p[1] ? kept(p[1]) : 0;
+    sb_puts(b, "<section><h2>Recent Calls<a href=\"/calls\">Full log</a></h2>\n<div class=\"x\"><table>\n"
+               "<tr><th>Time</th><th>Line</th><th>Modulation</th><th>Rx / Tx (bit/s)</th><th>Duration</th>"
+               "<th>Disconnect Reason</th></tr>\n");
+    for (rows = 0; rows < RECENT_CALLS && (at[0] < have[0] || at[1] < have[1]); rows++) {
+        const st_call_t *c;
+        int k;
+        if (at[0] >= have[0]) k = 1;
+        else if (at[1] >= have[1]) k = 0;
+        else k = status_call(p[1], at[1])->start_time > status_call(p[0], at[0])->start_time;
+        c = status_call(p[k], at[k]++);
+        sb_puts(b, "<tr><td>");
+        if (c->start_time) {
+            uint32_t sod = c->start_time % 86400u;
+            sb_pad(b, sod / 3600u, 2); sb_putc(b, ':'); sb_pad(b, sod / 60u % 60u, 2);
+        } else sb_putc(b, '-');
+        sb_puts(b, "</td><td>"); sb_u64(b, (uint64_t)(k + 1));
+        sb_puts(b, "</td><td>"); sb_puts(b, name_of(mod_html, COUNT(mod_html), (long)c->modulation));
+        sb_puts(b, "</td><td>"); sb_u64(b, c->down_bps); sb_puts(b, " / "); sb_u64(b, c->up_bps);
+        sb_puts(b, "</td><td>"); put_hms(b, c->duration_s, 0);
+        sb_puts(b, "</td><td>");
+        sb_puts(b, c->tel_result != ST_TEL_ANSWERED ? name_of(tel_html, COUNT(tel_html), (long)c->tel_result)
+                                                    : name_of(end_html, COUNT(end_html), (long)c->end));
+        sb_puts(b, "</td></tr>\n");
+    }
+    if (rows == 0) sb_puts(b, "<tr><td colspan=\"6\">none yet</td></tr>\n");
+    sb_puts(b, "</table></div></section>\n");
+}
+
+/* The top of every page's left column (page.h, page_side): the box's lamps
+ * and its lines at a glance, from the lines status_side was given. */
+static const status_t *side_p[2];
+static void lamp(sbuf_t *b, const char *cls, const char *name)
+{
+    sb_puts(b, "<span class=\"led\"><i"); if (cls) { sb_puts(b, " class=\""); sb_puts(b, cls); sb_putc(b, '"'); }
+    sb_puts(b, "></i>"); sb_puts(b, name); sb_puts(b, "</span>");
+}
+static void glance(sbuf_t *b, const status_t *s, const char *name)
+{
+    static const char *const state[] = { "on hook", "ringing", "training", "connected", "hanging up" };
+    sb_puts(b, "<div class=\"sl\"><span>"); sb_puts(b, name); sb_puts(b, "</span><span>");
+    if (s->modulation && s->line == ST_LINE_CONNECTED) {
+        sb_puts(b, "<b>"); sb_fix1(b, (int32_t)(s->down_bps / 100u)); sb_puts(b, "k</b> ");
+        sb_puts(b, name_of(mod_html, COUNT(mod_html), (long)s->modulation));
+    } else sb_puts(b, state[(unsigned)s->line < COUNT(state) ? (unsigned)s->line : 0u]);
+    sb_puts(b, "</span></div>");
+}
+static void side(sbuf_t *b)
+{
+    const status_t *s = side_p[0];
+    int i, n = side_p[1] ? 2 : 1;
+    sb_puts(b, "<div class=\"pn\" role=\"img\" aria-label=\"The box's lamps\"><small>");
+    sb_puts(b, page_model ? page_model : "v90d");
+    sb_puts(b, " FRONT PANEL</small><div class=\"fp\">");
+    lamp(b, "lg", "PWR"); lamp(b, "lg", "LAN");
+    for (i = 0; i < n; i++)
+        lamp(b, side_p[i]->line == ST_LINE_IDLE ? NULL : "la", i ? "PH 2" : n == 2 ? "PH 1" : "PHONE");
+    sb_puts(b, "</div></div><p>At a glance</p><div class=\"pn\">");
+    for (i = 0; i < n; i++) glance(b, side_p[i], n == 1 ? "Line" : i ? "Line 2" : "Line 1");
+    sb_puts(b, "<div class=\"sl\"><span>Calls</span><span>");
+    sb_u64(b, (uint64_t)s->calls_total + (n == 2 ? side_p[1]->calls_total : 0u));
+    sb_puts(b, "</span></div><div class=\"sl\"><span>Up time</span><span>");
+    if (s->uptime_s >= 86400u) { sb_u64(b, s->uptime_s / 86400u); sb_puts(b, "d "); }
+    put_hms(b, s->uptime_s % 86400u, 1);
+    sb_puts(b, "</span></div></div>");
+}
+
+void status_side(const status_t *port1, const status_t *port2)
+{
+    side_p[0] = port1; side_p[1] = port1 ? port2 : NULL;
+    page_side = port1 ? side : NULL;
+}
+void status_model(const char *model) { page_model = model; }
+/* the page about line *s; ports: both lines of a two-port box, or NULL.
+ * Laid out as a router's status page: each line in a box of its own with
+ * its state in the title bar, the last calls of the box, the box itself
+ * and a word of help; then everything else about line *s (the ports'
+ * switch picks which). */
 static int render(const status_t *s, const status_t *const *ports, int sel, char *buf, size_t cap)
 {
     sbuf_t b;
@@ -697,33 +785,29 @@ static int render(const status_t *s, const status_t *const *ports, int sel, char
     sb_init(&b, buf, cap);
     page_top(&b, "status", "<meta http-equiv=\"refresh\" content=\"5\">\n", 0, NULL);
 
+    sb_puts(&b, "<div class=\"g\">\n");
+    if (ports) { line_box(&b, ports[0], "Line 1"); line_box(&b, ports[1], "Line 2"); }
+    else line_box(&b, s, "Line");
+    sb_puts(&b, "</div>\n");
+    recent(&b, ports, s);
+
+    sb_puts(&b, "<div class=\"g\">\n<section><h2>System</h2>\n<table>\n");
+    h_str(&b, "Firmware", V90D_VERSION);
+    if (page_model) h_str(&b, "Model", page_model);
+    h_open(&b, "Up Time");
+    sb_u64(&b, s->uptime_s / 86400u); sb_puts(&b, (s->uptime_s / 86400u) == 1u ? " day, " : " days, ");
+    put_hms(&b, s->uptime_s % 86400u, 1);
+    h_close(&b);
+    sb_puts(&b, "</table></section>\n<section class=\"hp\"><h2>Help...</h2>\n"
+                "<p><b>Rx / Tx Rate</b> is the speed toward the caller and from the caller, in bits a second.</p>\n"
+                "<p>This page refreshes every 5 seconds. Each call's start-up is in its log, on the Call Log page.</p>\n"
+                "</section>\n</div>\n");
+
     if (ports) {
-        sb_puts(&b, "<div class=\"g\">\n");
-        hero(&b, ports[0], "Port 1");
-        hero(&b, ports[1], "Port 2");
-        sb_puts(&b, "</div>\n<p class=\"sw\">");
+        sb_puts(&b, "<p class=\"sw\">");
         sb_puts(&b, sel ? "<a href=\"/\">Port 1</a> <b>Port 2</b>" : "<b>Port 1</b> <a href=\"/port2\">Port 2</a>");
         sb_puts(&b, "</p>\n");
-    } else {
-        hero(&b, s, NULL);
     }
-
-    /* the tiles */
-    sb_puts(&b, "<div class=\"t\">\n");
-    tile_open(&b, "Downstream"); sb_u64(&b, s->down_bps); sb_puts(&b, "</b> bit/s");
-    tile_bar(&b, s->down_bps, 56000u);
-    tile_open(&b, "Upstream"); sb_u64(&b, s->up_bps); sb_puts(&b, "</b> bit/s");
-    /* the scale is the modulation's ceiling: 48000 with PCM upstream (V.92 5.2) */
-    tile_bar(&b, s->up_bps, s->modulation == ST_MOD_V92 ? 48000u : 33600u);
-    tile_open(&b, "Signal to noise"); sb_fix1(&b, s->snr_x10); sb_puts(&b, "</b> dB");
-    tile_bar(&b, s->snr_x10 > 0 ? (uint64_t)s->snr_x10 : 0u, 450u);
-    tile_open(&b, "Uptime");
-    sb_u64(&b, s->uptime_s / 86400u); sb_puts(&b, "d ");
-    put_hms(&b, s->uptime_s % 86400u, 1);
-    sb_puts(&b, "</b></div>\n");
-    tile_open(&b, "Calls"); sb_u64(&b, s->calls_total); sb_puts(&b, "</b></div>\n");
-    sb_puts(&b, "</div>\n");
-
     sb_puts(&b, "<section><h2>Line</h2>\n<table>\n");
     h_str(&b, "State", name_of(line_names, COUNT(line_names), (long)s->line));
     h_str(&b, "Modulation", name_of(mod_html, COUNT(mod_html), (long)s->modulation));
@@ -743,18 +827,9 @@ static int render(const status_t *s, const status_t *const *ports, int sel, char
     h_ip(&b, "Local address", s->local_ip);
     h_comp(&b, "Compressed to caller", s->ppp_comp_tx, s->comp_tx_in, s->comp_tx_out, "sent");
     h_comp(&b, "Compressed from caller", s->ppp_comp_rx, s->comp_rx_out, s->comp_rx_in, "received");
-    h_num(&b, "Calls", s->calls_total, "");
-    {
-        static const char *const t[] = { "Internet", "Archive (Protoweb)", "Dreamcast", "Saturn (console to console)", "WebTV" };
-        h_str(&b, "Service", s->service >= 1 && s->service <= 4 ? t[s->service] : t[0]);
-    }
     h_str(&b, "V.92", s->v92 ? "on" : "off");
     h_str(&b, "PPP compression", s->ppp_compression ? "on" : "off");
     h_str(&b, "PPP encryption", s->ppp_encryption ? "when the caller asks (MPPE)" : "none (no login on this port)");
-    h_open(&b, "Uptime");
-    sb_u64(&b, s->uptime_s / 86400u); sb_puts(&b, "d ");
-    put_hms(&b, s->uptime_s % 86400u, 1);
-    h_close(&b);
     sb_puts(&b, "</table></section>\n");
 
     sb_puts(&b, "<section><h2>Counters</h2>\n<table>\n");
@@ -766,6 +841,7 @@ static int render(const status_t *s, const status_t *const *ports, int sel, char
     h_num(&b, "Transmit errors", s->tx_errors, "");
     sb_puts(&b, "</table></section>\n</div>\n");
 
+    sb_puts(&b, "<div class=\"bb\"><a href=\"/calls\">Call Log</a><a href=\"/line\">Line Settings</a></div>\n");
     sb_puts(&b, PAGE_END);
     return sb_end(&b);
 }
