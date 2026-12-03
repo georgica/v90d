@@ -177,18 +177,19 @@ static void test_idle(void)
     {
         const char *a = strstr(html, "href=");
         int n_links = 0;
-        CHECK(a != NULL && strncmp(a, "href=\"/\">Status</a>", 19) == 0);
+        CHECK(a != NULL && strncmp(a, "href=\"/logout\">Log out</a>", 26) == 0);
         for (; a; a = strstr(a + 5, "href=")) { CHECK(a[6] == '/' && a[7] != '/'); n_links++; }
-        CHECK_EQ_I(n_links, 14);                /* four sections, their pages but this one (Consoles hidden), Log out */
+        CHECK_EQ_I(n_links, 6);                 /* Log out, the four section tabs, Calls beside this page */
     }
     CHECK(has(html, "<meta http-equiv=\"refresh\" content=\"5\">"));
     /* the look: light and dark, a header that marks this page, the state
      * as a badge with a line under it, the call list free to scroll */
     CHECK(has(html, "prefers-color-scheme:dark"));
-    CHECK(has(html, "<nav><span class=\"mn\"><a class=\"on\" href=\"/\">Status</a><span class=\"dd\"><b>Dashboard</b><a href=\"/calls\">Calls</a></span></span>"));
-    CHECK(has(html, "nav .mn:hover .dd,nav .mn:focus-within .dd{display:block}"));      /* the drop-down, by CSS alone */
-    CHECK(has(html, "<title>Nestaliga status</title>"));
-    CHECK(has(html, "<h1><i></i>Nestaliga<small>dial-up server</small></h1>"));
+    CHECK(has(html, "<nav class=\"tb\"><a class=\"on\" href=\"/\">Status</a><a href=\"/line\">Phone</a>"));
+    CHECK(has(html, "<aside><p>Status</p><nav><b>Dashboard</b><a href=\"/calls\">Calls</a></nav></aside><main>"));
+    CHECK(has(html, "nav.tb .on,nav.tb b{"));                                          /* the tab of this section */
+    CHECK(has(html, "<title>V.9x-OS status</title>"));
+    CHECK(has(html, "<h1><i></i>V.9x-OS<small>Dial-up Access Server</small></h1>"));
     CHECK(has(html, "<span class=\"b s0\">idle</span>"));
     CHECK(has(html, "<p class=\"sum\">No call in progress</p>"));
     CHECK(has(html, "<small>Downstream</small><b>0</b> bit/s<div class=\"m\"><i style=\"width:0%\"></i></div>"));

@@ -135,8 +135,8 @@ static void test_page(void)
     CHECK_EQ_I((int)strlen(html), n);
     CHECK(strncmp(html, "<!DOCTYPE html>", 15) == 0);
     CHECK(has(html, "</html>\n"));
-    CHECK(has(html, "<title>Nestaliga settings</title>"));
-    CHECK(has(html, "<h1><i></i>Nestaliga<small>dial-up server</small></h1>"));
+    CHECK(has(html, "<title>V.9x-OS settings</title>"));
+    CHECK(has(html, "<h1><i></i>V.9x-OS<small>Dial-up Access Server</small></h1>"));
     CHECK(has(html, "<a href=\"/\">Status</a>"));
     CHECK(has(html, "prefers-color-scheme:dark"));
     CHECK(has(html, "<a href=\"/line\">Phone</a>") && !has(html, "href=\"/config\""));
@@ -532,13 +532,13 @@ static void test_consoles_page(void)
     /* a saturn port alone brings the tab up too */
     c.port2.service = CFG_SERVICE_SATURN;
     CHECK(settings_render_page(&c, SETTINGS_LINE, 0, NULL, html, sizeof html) > 0);
-    CHECK(has(html, "<a href=\"/dreamcast\">Consoles</a>"));        /* the section leads to it first */
+    CHECK(settings_render_page(&c, SETTINGS_SERVICES, 0, NULL, html, sizeof html) > 0 && has(html, "<a href=\"/dreamcast\">Consoles</a>"));   /* beside the Services pages */
     base(&c);
     c.service = CFG_SERVICE_DREAMCAST; c.dc_lan = 1;
     c.port2.service = CFG_SERVICE_SATURN; c.port2.sat_match = 1;
     CHECK(settings_render_page(&c, SETTINGS_LINE, 0, NULL, html, sizeof html) > 0);
     CHECK(!has(html, "name=\"dreamcast_now\"")); CHECK(!has(html, "name=\"saturn_matchmaking\""));
-    CHECK(has(html, "<a href=\"/dreamcast\">Consoles</a>"));           /* the section leads to the page */
+    CHECK(settings_render_page(&c, SETTINGS_SERVICES, 0, NULL, html, sizeof html) > 0 && has(html, "<a href=\"/dreamcast\">Consoles</a>"));   /* beside the Services pages */
     /* the page itself: both sections, the Dreamcast switches and the Saturn one */
     CHECK(settings_render_page(&c, SETTINGS_CONSOLES, 0, NULL, html, sizeof html) > 0);
     CHECK(has(html, "<b>Consoles</b>")); CHECK(!has(html, "<a href=\"/dreamcast\">Consoles</a>"));
@@ -1310,7 +1310,7 @@ static void test_services_page(void)
     CHECK(settings_render_html(&c, 0, NULL, html, sizeof html) > 0);
     CHECK(!has(html, "snum0") && has(html, "<a href=\"/bbs\">Services</a>"));
     CHECK(settings_render_page(&c, SETTINGS_SERVICES, 0, NULL, html, sizeof html) > 0);
-    CHECK(has(html, "<span class=\"dd\"><a href=\"/bbs\">BBS</a><b>Numbers</b></span>"));
+    CHECK(has(html, "<aside><p>Services</p><nav><a href=\"/bbs\">BBS</a><b>Numbers</b></nav></aside>"));
     settings_set_svc_rows(NULL);
     CHECK(settings_render_page(&c, SETTINGS_SERVICES, 0, NULL, html, sizeof html) > 0);
     /* Add on this page too: the numbers there are and one more row */

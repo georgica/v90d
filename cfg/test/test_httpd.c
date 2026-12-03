@@ -1693,17 +1693,17 @@ static void test_two_ports(void)
     /* the Consoles tab shows for a dreamcast or a saturn port, and the page
      * carries both the dreamcast switches and the saturn one */
     C.port2.service = CFG_SERVICE_DREAMCAST;
-    len = exchange("GET / HTTP/1.0\r\n\r\n", resp, sizeof resp);
-    CHECK(strstr(resp, "<a href=\"/dreamcast\">Consoles</a>") != NULL);         /* in the Services menu */
+    len = exchange("GET /services HTTP/1.0\r\n\r\n", resp, sizeof resp);
+    CHECK(strstr(resp, "<a href=\"/dreamcast\">Consoles</a>") != NULL);         /* down the side of the Services pages */
     len = exchange("GET /dreamcast2 HTTP/1.0\r\n\r\n", resp, sizeof resp);
     CHECK(parse_resp(resp, len, &r) && r.code == 200 && strstr(resp, "<select name=\"dreamcast_lan\">") != NULL
           && strstr(resp, "<select name=\"saturn_matchmaking\">") != NULL);
     C.port2.service = CFG_SERVICE_INTERNET;
     C.service = CFG_SERVICE_SATURN;
-    len = exchange("GET /firmware HTTP/1.0\r\n\r\n", resp, sizeof resp);
-    CHECK(strstr(resp, "<a href=\"/dreamcast\">Consoles</a>") != NULL);         /* in the Services menu */
+    len = exchange("GET /services HTTP/1.0\r\n\r\n", resp, sizeof resp);
+    CHECK(strstr(resp, "<a href=\"/dreamcast\">Consoles</a>") != NULL);         /* down the side of the Services pages */
     len = exchange("GET /bbs HTTP/1.0\r\n\r\n", resp, sizeof resp);
-    CHECK(strstr(resp, "<span class=\"dd\"><b>BBS</b><a href=\"/services\">Numbers</a><a href=\"/dreamcast\">Consoles</a></span>") != NULL);
+    CHECK(strstr(resp, "<aside><p>Services</p><nav><b>BBS</b><a href=\"/services\">Numbers</a><a href=\"/dreamcast\">Consoles</a></nav></aside>") != NULL);
     CHECK_EQ_I(code_of("GET /saturn HTTP/1.0\r\nHost: 192.168.1.2\r\n\r\n"), 404);   /* no separate Saturn tab */
     C.service = CFG_SERVICE_INTERNET;
     len = exchange("GET /firmware HTTP/1.0\r\n\r\n", resp, sizeof resp);
@@ -1806,7 +1806,7 @@ static void test_restart(void)
     snprintf(hdr, sizeof hdr, "Host: 192.168.1.2\r\n%s", basic("admin", "pw"));
     CHECK_EQ_I(post_to("/restart", hdr, ""), 200);
     CHECK_EQ_I(H.restart_asked, 1);
-    CHECK(strstr(resp, "<title>Nestaliga restart</title>") != NULL);
+    CHECK(strstr(resp, "<title>V.9x-OS restart</title>") != NULL);
     CHECK(strstr(resp, "<meta http-equiv=\"refresh\" content=\"25;url=/\">") != NULL);
     C = before;
     fixture();
@@ -1862,7 +1862,7 @@ static void test_firmware(void)
     /* without anybody behind it: the version, and no forms */
     len = exchange("GET /firmware HTTP/1.0\r\nHost: 192.168.1.2\r\n\r\n", resp, sizeof resp);
     CHECK(parse_resp(resp, len, &r) && r.code == 200 && r.clen == r.body_len);
-    CHECK(strstr(resp, "<title>Nestaliga firmware</title>") != NULL && strstr(resp, "<b>Firmware</b>") != NULL);
+    CHECK(strstr(resp, "<title>V.9x-OS firmware</title>") != NULL && strstr(resp, "<b>Firmware</b>") != NULL);
     CHECK(strstr(resp, "<tr><th>Version</th><td>" V90D_VERSION "</td></tr>") != NULL);
     CHECK(strstr(resp, "<form") == NULL);
     snprintf(req, sizeof req, "%sContent-Length: 4\r\n\r\nabcd", UP);
@@ -2040,10 +2040,10 @@ static void test_login(void)
     CHECK(parse_resp(resp, len, &r));
     CHECK_EQ_I(r.code, 200);
     CHECK(strstr(resp, "\r\nContent-Type: text/html; charset=utf-8\r\n") != NULL);
-    CHECK(strstr(resp, "<title>Nestaliga login</title>") != NULL);
+    CHECK(strstr(resp, "<title>V.9x-OS login</title>") != NULL);
     CHECK(strstr(resp, "<form method=\"post\" action=\"/login\">") != NULL);
     CHECK(strstr(resp, "name=\"user\"") != NULL && strstr(resp, "type=\"password\" name=\"password\"") != NULL);
-    CHECK(strstr(resp, "<nav><b>Login</b></nav>") != NULL && strstr(resp, "href=") == NULL);
+    CHECK(strstr(resp, "<nav class=\"tb\"><b>Login</b></nav>") != NULL && strstr(resp, "href=") == NULL);
     CHECK(strstr(resp, "s3cret") == NULL && strstr(resp, "Set-Cookie") == NULL);
     CHECK(strstr(resp, "Wrong") == NULL);
     CHECK_EQ_I(code_of("DELETE /login HTTP/1.0\r\n\r\n"), 405);
