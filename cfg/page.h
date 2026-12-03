@@ -159,6 +159,7 @@
 #define PAGE_TAB_BBS 9
 #define PAGE_TAB_SERVICES 10
 #define PAGE_TAB_FXO 11
+#define PAGE_TAB_RADIUS 12
 /* The Dreamcast tab is shown only while a port has that service. Whoever
  * knows the settings says so before a page is made (the settings pages by
  * themselves, the server for the others); defined in status.c. */
@@ -191,14 +192,14 @@ static inline void page_top(sbuf_t *b, const char *title, const char *head, int 
         { "/", "Lines" }, { "/line", "Line Settings" }, { "/modem", "Modem Settings" }, { "/users", "Users" },
         { "/network", "Network" }, { "/system", "System" }, { "/firmware", "Firmware" },
         { "/calls", "Call Log" }, { "/dreamcast", "Consoles" }, { "/bbs", "BBS" },
-        { "/services", "Numbers" }, { "/dialout", "Modem (FXO)" },
+        { "/services", "Numbers" }, { "/dialout", "Modem (FXO)" }, { "/radius", "RADIUS" },
     };
     /* the sections and their pages, in the order they are shown; -1 ends a section */
     static const struct { const char *label; signed char tab[4]; } sections[] = {
         { "Status",         { 0, 7, -1 } },
         { "Phone Lines",    { 1, PAGE_TAB_FXO, -1 } },
         { "Modem",          { 2, -1 } },
-        { "Users",          { 3, -1 } },
+        { "Users",          { 3, PAGE_TAB_RADIUS, -1 } },
         { "Services",       { PAGE_TAB_BBS, PAGE_TAB_SERVICES, PAGE_TAB_CONSOLES, -1 } },
         { "Administration", { 4, 5, PAGE_TAB_FIRMWARE, -1 } },
     };

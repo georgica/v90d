@@ -861,6 +861,7 @@ static void full_log(st_call_t *c)
     memset(c, 0, sizeof *c);
     c->start_time = 4294967295u; c->duration_s = 4294967295u;
     c->tel_result = ST_TEL_SESSION_LIMIT; c->end = ST_END_RETRAIN_FAILED;
+    c->login = ST_LOGIN_SILENT_LOCAL_BAD;      /* the longest words */
     memset(c->dialed, '<', sizeof c->dialed);
     c->neg.valid = 1; c->neg.offered = 0xffffffffu; c->neg.used_v8 = 1;
     c->neg.stage = "phase4"; c->neg.modulation = "Bell 212A"; c->neg.error = "ANS_ERR_K56_RETRAIN";
@@ -928,6 +929,38 @@ static void test_call_log(void)
     CHECK(has(json, "\"modulation\":\"none\",\"trying\":\"V.21\",\"basis\":\"trying\",\"data_reached\":false"));
     CHECK(has(json, "{\"at_ms\":6150,\"stage\":\"train\",\"modulation\":\"none\",\"used_v8\":false,"
                     "\"trying\":\"V.21\",\"basis\":\"trying\"}]}"));
+    /* the login: none here; and who decided one, in words and in JSON */
+    CHECK(has(html, "after 0:00:34\nLogin: none\n\nOffered:"));
+    CHECK(has(json, "\"end\":\"train_failed\",\"login\":\"none\",\"offered\""));
+    {
+        static const struct { int v; const char *text, *json; } lg[] = {
+            { ST_LOGIN_LOCAL_OK, "local list accepted", "local_accept" },
+            { ST_LOGIN_LOCAL_BAD, "local list rejected", "local_reject" },
+            { ST_LOGIN_RADIUS_OK, "RADIUS accepted", "radius_accept" },
+            { ST_LOGIN_REJECT_LOCAL_OK, "RADIUS rejected, local list accepted", "radius_reject_local_accept" },
+            { ST_LOGIN_REJECT_LOCAL_BAD, "RADIUS rejected, local list rejected", "radius_reject_local_reject" },
+            { ST_LOGIN_SILENT_LOCAL_OK, "RADIUS did not answer, local list accepted", "radius_silent_local_accept" },
+            { ST_LOGIN_SILENT_LOCAL_BAD, "RADIUS did not answer, local list rejected", "radius_silent_local_reject" },
+        };
+        static status_t pl;
+        const status_t *lone[2] = { &pl, NULL };
+        char want[96];
+        size_t k;
+        status_init(&pl);
+        for (k = 0; k < sizeof lg / sizeof lg[0]; k++) {
+            c.login = lg[k].v;
+            status_add_call(&pl, &c);
+            CHECK(status_render_call_log(lone, 1, (uint32_t)k + 1, 0, html, sizeof html) > 0);
+            snprintf(want, sizeof want, "\nLogin: %s\n", lg[k].text);
+            CHECK(has(html, want));
+            CHECK(status_render_call_log(lone, 1, (uint32_t)k + 1, 1, json, sizeof json) > 0 && json_ok(json));
+            snprintf(want, sizeof want, "\"login\":\"%s\",", lg[k].json);
+            CHECK(has(json, want));
+            CHECK(strcmp(status_login_text(lg[k].v), lg[k].text) == 0);
+        }
+        CHECK(strcmp(status_login_text(ST_LOGIN_COUNT), "unknown") == 0 && strcmp(status_login_text(-1), "unknown") == 0);
+        c.login = ST_LOGIN_NONE;
+    }
 
     /* a caller that offered its modes: its menu and ours */
     {

@@ -17,6 +17,7 @@ enum {
     F_DCNOW, F_DCLAN, F_DCUPNP, F_DCIWANGO, F_SATMATCH, F_UPDATE_CHECK, F_X2, F_K56,
     F_SVCNET, F_ADD, F_SVCMENU, F_DNSRELAY, F_IPV6, F_WTV, F_WTVADDR,
     F_DO_RAW, F_DO_RFC2217,         /* the dial-out modem (Modem (FXO)) */
+    F_RADON, F_RADSERVER, F_RADPORT, F_RADSECRET, F_RADTIMEOUT, F_RADTRIES,   /* the RADIUS page */
     F_COUNT,
     F_USER = 100, F_PASS = 200,     /* plus the row */
     F_SVC = 300                     /* plus 100 * the S_ column, plus the row */
@@ -41,6 +42,8 @@ static const struct { const char *name; const char *sec; } fields[F_COUNT] = {
     { "update_check", "system" }, { "x2", "modem" }, { "k56", "modem" },
     { "netstalgia", "services" }, { "add", "status" }, { "menu", "services" }, { "dns_relay", "network" }, { "ipv6", "network" }, { "webtv_server", "services" }, { "webtv_addr", "services" },
     { "fxo_raw_port", "dialout" }, { "fxo_rfc2217_port", "dialout" },
+    { "radius", "radius" }, { "radius_server", "radius" }, { "radius_port", "radius" },
+    { "radius_secret", "radius" }, { "radius_timeout", "radius" }, { "radius_tries", "radius" },
 };
 
 static const char *const n_tones[] = { "us", "eu" };
@@ -79,6 +82,7 @@ static const char *const t_ipv6[] = { "Off: IPv4 only",
                                       "On: an address from your network's router, when it offers IPv6" };
 static const char *const t_dnsrelay[] = { "Off: the callers ask the servers below themselves",
                                           "On: the box answers the callers' names, asking the servers below" };
+static const char *const t_radius[] = { "Off: the user list alone", "On: each login goes to the server first" };
 static const char *const t_svcmenu[] = { "Off: every call on the Internet service is PPP",
                                          "On: a terminal program gets the menu first" };
 
@@ -195,7 +199,7 @@ static const struct { const char *path, *title; } pages[SETTINGS_PAGES] = {
     { "/network", "network" }, { "/system", "system" },
     { "/line2", "line, port 2" }, { "/modem2", "modem, port 2" },
     { "/dreamcast", "Consoles" }, { "/dreamcast2", "Consoles, port 2" },
-    { "/services", "services" }, { "/dialout", "modem (FXO)" },
+    { "/services", "services" }, { "/dialout", "modem (FXO)" }, { "/radius", "RADIUS" },
 };
 
 const char *settings_page_path(int page)
@@ -326,7 +330,7 @@ int settings_render_page(const cfg_t *c, int page, int saved, const char *error,
     }
     page_top(&b, pages[own].title, "",
              page == SETTINGS_CONSOLES ? PAGE_TAB_CONSOLES : page == SETTINGS_SERVICES ? PAGE_TAB_SERVICES
-             : page == SETTINGS_DIALOUT ? PAGE_TAB_FXO : page ? page : -1, NULL);
+             : page == SETTINGS_DIALOUT ? PAGE_TAB_FXO : page == SETTINGS_RADIUS ? PAGE_TAB_RADIUS : page ? page : -1, NULL);
     if (error) {
         sb_puts(&b, "<p><b>Not saved:</b> ");
         sb_html(&b, error, SETTINGS_MSG_MAX, 0);
@@ -466,8 +470,39 @@ int settings_render_page(const cfg_t *c, int page, int saved, const char *error,
     if (n >= CFG_MAX_USERS) sb_puts(&b, "There are 16 users, as many as the box takes. ");
     else sb_puts(&b, "Add gives the table an empty row for a new user; Save keeps what you fill in. ");
     sb_puts(&b, "To remove one, empty its name and save. Passwords are not shown: leave the"
-                " field empty to keep the one a user has, type a new one to change it.</p></section>\n");
+                " field empty to keep the one a user has, type a new one to change it.</p>\n");
+    /* the RADIUS server, which is asked before this list */
+    sb_puts(&b, "<p>RADIUS: ");
+    if (c->radius_on) {
+        sb_puts(&b, "on, server "); sb_ip(&b, c->radius_addr);
+        sb_puts(&b, ". Each login is put to it first; this list decides when it rejects one or does not answer.");
+    } else {
+        sb_puts(&b, "off. Only this list decides.");
+    }
+    sb_puts(&b, " <a href=\"/radius\">RADIUS settings</a></p></section>\n");
 
+    }
+    if (page == SETTINGS_RADIUS) {
+    sb_puts(&b, "<section><h2>RADIUS</h2>\n<table>\n");
+    in_select(&b, "RADIUS", F_RADON, c->radius_on, n_v92, t_radius, 2);
+    in_addr(&b, "Server address", F_RADSERVER, c->radius_addr, "IPv4; empty: none");
+    in_int(&b, "Port", F_RADPORT, c->radius_port, "1 to 65535; the standard one is 1812");
+    row_open(&b, "Shared secret");
+    in_password(&b, fields[F_RADSECRET].name, -1);
+    row_close(&b, c->radius_secret[0] ? "A secret is set. Empty: keep it."
+                                      : "No secret is set: one is needed to turn RADIUS on.");
+    in_int(&b, "Timeout", F_RADTIMEOUT, c->radius_timeout, "seconds to wait for an answer, 1 to 10");
+    in_int(&b, "Tries", F_RADTRIES, c->radius_tries, "times a login is sent, 1 to 5");
+    sb_puts(&b, "</table>\n<p>The order: each PPP login (PAP, CHAP, MS-CHAP) goes to the RADIUS server"
+                " first, and when it accepts, the caller is in. When it rejects the login, or does not"
+                " answer within the timeout times the tries, the user list on the Users page decides: a"
+                " user listed there can always log in. Encryption works as with the list: the server's"
+                " MS-CHAP answer brings the keys. The server must know this box as a client, by its"
+                " address and this secret. A WebTV box's own login is never sent.");
+    if (c->auth == CFG_AUTH_NONE)
+        sb_puts(&b, " Authentication on the Users page is none just now: nobody logs in, so the server"
+                    " is not asked.");
+    sb_puts(&b, " A change takes effect at the next login.</p></section>\n");
     }
     if (ON(SETTINGS_NETWORK)) {
     sb_puts(&b, "<section><h2>Ethernet</h2>\n<table>\n");
@@ -625,6 +660,7 @@ typedef struct {
     char        svc[S_COLS][CFG_MAX_SERVICES][VAL_MAX + 1];   /* the service rows as posted */
     int         sw[F_COUNT];                /* the 0/1 fields: -1 = not posted */
     char        admin_pw[CFG_SECRET_MAX + 1];
+    char        rad_secret[CFG_SECRET_MAX + 1];   /* the RADIUS secret as posted, "" = keep */
     char        wtv_addr[VAL_MAX + 1];      /* the WebTV server's address as posted (F_WTVADDR) */
     int         invalid;
     int         port2;                      /* the line and modem fields are port 2's */
@@ -648,6 +684,9 @@ static const char *sec_of(const form_t *f, int fi)
 static const char *key_of(const form_t *f, int fi)
 {
     (void)f;
+    /* the RADIUS page's fields carry the section in their names */
+    if (fi == F_RADON) return "enabled";
+    if (fi > F_RADON && fi <= F_RADTRIES) return fields[fi].name + 7;
     return fields[fi].name;
 }
 
@@ -865,6 +904,17 @@ static void set_field(form_t *f, int fi, const char *v, size_t len)
     case F_DOWN:    set_num(f, fi, &c->max_down, v); break;
     case F_DO_RAW:  set_num(f, fi, &c->do_raw_port, v); break;
     case F_DO_RFC2217: set_num(f, fi, &c->do_rfc2217_port, v); break;
+    case F_RADON:   set_enum(f, fi, &c->radius_on, v, n_v92, 2, "on, off"); break;
+    case F_RADSERVER: set_addr(f, fi, &c->radius_addr, v, 1); break;
+    case F_RADPORT: set_num(f, fi, &c->radius_port, v); break;
+    case F_RADTIMEOUT: set_num(f, fi, &c->radius_timeout, v); break;
+    case F_RADTRIES: set_num(f, fi, &c->radius_tries, v); break;
+    case F_RADSECRET:
+        if (len > CFG_SECRET_MAX)
+            fail(f, "[radius] secret: longer than %d octets", CFG_SECRET_MAX);
+        else
+            memcpy(f->rad_secret, v, len + 1);
+        break;
     case F_UP:      set_num(f, fi, &c->max_up, v); break;
     case F_PORT:
         /* the pass before took port 2 from the literal pair "port=2" only:
@@ -1067,6 +1117,7 @@ int settings_apply(const cfg_t *cur, const char *body, size_t len, cfg_t *out,
     else if (f.admin_pw[0])
         memcpy(out->admin_password, f.admin_pw, sizeof f.admin_pw);
 
+    if (f.rad_secret[0]) memcpy(out->radius_secret, f.rad_secret, sizeof f.rad_secret);
     build_users(&f, cur);
     build_services(&f, cur);
     /* the WebTV server: the address counts only for Other (and then must be

@@ -135,3 +135,19 @@ webtv_server = redialed
 # digits as dialled; raw passes the octets as they are, telnet says
 # "Calling NAME ..." and speaks telnet. The host may be on your network.
 # service = 5550100 192.168.1.20:23 telnet My board
+
+[radius]
+# off (default) or on: each PPP login (PAP, CHAP, MS-CHAP v1 and v2) is put
+# to a RADIUS server first. Accepted there: the caller is in. Rejected
+# there, or no answer within timeout x tries seconds: the users above
+# decide, so a user listed in [ppp] can always log in.
+enabled = off
+# the server's IPv4 address (none: no server), its port, and the shared
+# secret (as its clients.conf has it for this box)
+server = none
+port = 1812
+secret = ""
+# seconds to wait for an answer (1..10), and how many times a request is
+# sent (1..5)
+timeout = 3
+tries = 2

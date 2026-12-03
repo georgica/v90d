@@ -10,8 +10,8 @@
 
 #define MSG_MAX 128     /* message without the "file:line: " prefix */
 
-enum { S_NETWORK, S_PPP, S_MODEM, S_LINE, S_STATUS, S_LOG, S_MODEM2, S_LINE2, S_SYSTEM, S_SERVICES, S_DIALOUT, S_COUNT };
-static const char *const sec_names[S_COUNT] = { "network", "ppp", "modem", "line", "status", "log", "modem2", "line2", "system", "services", "dialout" };
+enum { S_NETWORK, S_PPP, S_MODEM, S_LINE, S_STATUS, S_LOG, S_MODEM2, S_LINE2, S_SYSTEM, S_SERVICES, S_DIALOUT, S_RADIUS, S_COUNT };
+static const char *const sec_names[S_COUNT] = { "network", "ppp", "modem", "line", "status", "log", "modem2", "line2", "system", "services", "dialout", "radius" };
 
 enum {
     K_LAN, K_ADDRESS, K_NETMASK, K_GATEWAY, K_PPP_LOCAL, K_PPP_PEER, K_DNS1, K_DNS2, K_NAT,
@@ -23,6 +23,7 @@ enum {
     K_PPP_PEER2, K_ARCHIVE, K_COMPRESSION, K_ENCRYPTION, K_ENCRYPTION2, K_UPDATE_CHECK, K_DNS_RELAY, K_IPV6,
     K_SVC_NETSTALGIA, K_SVC_MENU, K_SVC, K_SVC_WTV,
     K_DO_RAW, K_DO_RFC2217,         /* [dialout] */
+    K_RAD_ON, K_RAD_SERVER, K_RAD_PORT, K_RAD_SECRET, K_RAD_TIMEOUT, K_RAD_TRIES,   /* [radius] */
     /* port 2: the keys of [modem] and [line] again, in the same order */
     K2_MODS, K2_MAXDOWN, K2_MAXUP, K2_TXLEVEL, K2_V42, K2_V42BIS, K2_V92, K2_X2, K2_K56, K2_RINGS, K2_LAW,
     K2_NUMBER, K2_TONES, K2_BUSY, K2_DROP, K2_SESSION, K2_IDLE, K2_SERVICE, K2_DCNOW, K2_DCLAN, K2_DCUPNP, K2_DCIWANGO, K2_SATMATCH,
@@ -45,6 +46,8 @@ static const struct { int sec; const char *name; } keydefs[K_COUNT] = {
     { S_NETWORK, "ppp_peer2" }, { S_NETWORK, "archive" }, { S_PPP, "compression" }, { S_PPP, "encryption" }, { S_PPP, "encryption2" }, { S_SYSTEM, "update_check" }, { S_NETWORK, "dns_relay" }, { S_NETWORK, "ipv6" },
     { S_SERVICES, "netstalgia" }, { S_SERVICES, "menu" }, { S_SERVICES, "service" }, { S_SERVICES, "webtv_server" },
     { S_DIALOUT, "raw_port" }, { S_DIALOUT, "rfc2217_port" },
+    { S_RADIUS, "enabled" }, { S_RADIUS, "server" }, { S_RADIUS, "port" }, { S_RADIUS, "secret" },
+    { S_RADIUS, "timeout" }, { S_RADIUS, "tries" },
     { S_MODEM2, "modulations" }, { S_MODEM2, "max_downstream" }, { S_MODEM2, "max_upstream" },
     { S_MODEM2, "tx_level" }, { S_MODEM2, "v42" }, { S_MODEM2, "v42bis" }, { S_MODEM2, "v92" }, { S_MODEM2, "x2" }, { S_MODEM2, "k56" },
     { S_MODEM2, "rings" }, { S_MODEM2, "law" },
@@ -143,6 +146,9 @@ void cfg_default(cfg_t *c)
     c->status_port   = 80;
     c->log_level     = CFG_LOG_INFO;
     c->svc_netstalgia = 1;
+    c->radius_port   = CFG_RADIUS_PORT;
+    c->radius_timeout = 3;
+    c->radius_tries  = 2;
     port_take(&c->port2, c);            /* the same modem and line settings */
     c->port2.ppp_peer = 0x0A404003u;    /* 10.64.64.3 */
 }
@@ -470,7 +476,8 @@ static int validate(const cfg_t *c, char *msg, int *k1, int *k2)
                             ipstr(c->lan_gateway, ip), ipstr(c->lan_addr, nm));
         }
     }
-    if (c->auth != CFG_AUTH_NONE && c->n_users == 0) {
+    /* with RADIUS on, the users may all be the server's */
+    if (c->auth != CFG_AUTH_NONE && c->n_users == 0 && !c->radius_on) {
         *k1 = K_AUTH; *k2 = K_USER;
         return kerr(msg, K_AUTH, "%s needs at least one user", n_auth[c->auth]);
     }
@@ -490,6 +497,25 @@ static int validate(const cfg_t *c, char *msg, int *k1, int *k2)
     if (c->do_rfc2217_port && c->do_rfc2217_port == c->status_port) {
         *k1 = K_DO_RFC2217; *k2 = K_PORT;
         return kerr(msg, K_DO_RFC2217, "%d is the status port", c->do_rfc2217_port);
+    }
+    *k2 = -1;
+
+    /* the RADIUS server: an address and a secret before it is on */
+    *k1 = K_RAD_ON;      if (en(msg, K_RAD_ON, c->radius_on, 2)) return -1;
+    *k1 = K_RAD_SERVER;  if (c->radius_addr && host(msg, K_RAD_SERVER, c->radius_addr)) return -1;
+    *k1 = K_RAD_PORT;    if (rng(msg, K_RAD_PORT, c->radius_port, 1, 65535)) return -1;
+    *k1 = K_RAD_SECRET;
+    if (!memchr(c->radius_secret, '\0', sizeof c->radius_secret))
+        return kerr(msg, K_RAD_SECRET, "longer than %d octets", CFG_SECRET_MAX);
+    *k1 = K_RAD_TIMEOUT; if (rng(msg, K_RAD_TIMEOUT, c->radius_timeout, 1, 10)) return -1;
+    *k1 = K_RAD_TRIES;   if (rng(msg, K_RAD_TRIES, c->radius_tries, 1, 5)) return -1;
+    if (c->radius_on && !c->radius_addr) {
+        *k1 = K_RAD_SERVER; *k2 = K_RAD_ON;
+        return kerr(msg, K_RAD_SERVER, "needed with enabled = on");
+    }
+    if (c->radius_on && !c->radius_secret[0]) {
+        *k1 = K_RAD_SECRET; *k2 = K_RAD_ON;
+        return kerr(msg, K_RAD_SECRET, "needed with enabled = on");
     }
     *k2 = -1;
 
@@ -704,8 +730,9 @@ static int set_service(cfg_t *c, const char *v, char *msg)
     return 0;
 }
 
-/* one word like a user secret; nothing at all is the empty password */
-static int set_password(cfg_t *c, const char *v, char *msg)
+/* one word like a user secret into field (the admin password, the RADIUS
+ * secret; `what` names it in messages); nothing at all is the empty one */
+static int set_password(char *field, int k, const char *what, const char *v, char *msg)
 {
     char pw[CFG_SECRET_MAX + 1];
     const char *p = v, *why = "";
@@ -714,12 +741,12 @@ static int set_password(cfg_t *c, const char *v, char *msg)
 
     memset(pw, 0, sizeof pw);
     if (get_word(&p, pw, CFG_SECRET_MAX, &quoted, &why, &esc))
-        return word_err(msg, K_ADMINPW, "password", CFG_SECRET_MAX, why, esc);
+        return word_err(msg, k, what, CFG_SECRET_MAX, why, esc);
     if (!quoted && strcmp(pw, "<redacted>") == 0)
-        return kerr(msg, K_ADMINPW, "password is <redacted>: this is a redacted dump, not a config file");
+        return kerr(msg, k, "%s is <redacted>: this is a redacted dump, not a config file", what);
     while (is_blank(*p)) p++;
-    if (*p != '\0') return kerr(msg, K_ADMINPW, "unexpected text after the password");
-    memcpy(c->admin_password, pw, sizeof pw);
+    if (*p != '\0') return kerr(msg, k, "unexpected text after the %s", what);
+    memcpy(field, pw, sizeof pw);
     return 0;
 }
 
@@ -886,7 +913,13 @@ static int set_value(cfg_t *c, pctx_t *px, int k, int mk, int line, const char *
     case K_SATMATCH:  return set_enum(&c->sat_match, mk, v, n_onoff, 2, l_onoff, msg);
     case K_LISTEN:    return set_enum(&c->status_listen, mk, v, n_listen, 2, l_listen, msg);
     case K_PORT:      return set_int(&c->status_port, mk, v, msg);
-    case K_ADMINPW:   return set_password(c, v, msg);
+    case K_ADMINPW:   return set_password(c->admin_password, mk, "password", v, msg);
+    case K_RAD_SECRET: return set_password(c->radius_secret, mk, "secret", v, msg);
+    case K_RAD_ON:    return set_enum(&c->radius_on, mk, v, n_onoff, 2, l_onoff, msg);
+    case K_RAD_SERVER: return set_ip(&c->radius_addr, mk, v, 1, msg);
+    case K_RAD_PORT:  return set_int(&c->radius_port, mk, v, msg);
+    case K_RAD_TIMEOUT: return set_int(&c->radius_timeout, mk, v, msg);
+    case K_RAD_TRIES: return set_int(&c->radius_tries, mk, v, msg);
     case K_LEVEL:     return set_enum(&c->log_level, mk, v, n_level, 4, l_level, msg);
     default:          return -1;
     }
@@ -928,8 +961,8 @@ static int do_line(cfg_t *c, pctx_t *px, int *sec, int lineno, char *line, char 
         key = trim(l + 1, l + n - 1);
         *sec = pick(key, strlen(key), sec_names, S_COUNT);
         if (*sec < 0) {
-            snprintf(msg, MSG_MAX, "unknown section [%.20s] (sections: network ppp modem modem2"
-                     " line line2 status log system services dialout)", key);
+            snprintf(msg, MSG_MAX, "unknown section [%.16s] (sections: network ppp modem modem2"
+                     " line line2 status log system services dialout radius)", key);
             return -1;
         }
         return 0;
@@ -953,7 +986,7 @@ static int do_line(cfg_t *c, pctx_t *px, int *sec, int lineno, char *line, char 
         snprintf(msg, MSG_MAX, "duplicate key '%s' (first set on line %d)", key, px->line_of[k]);
         return -1;
     }
-    if (*val == '\0' && k != K_ADMINPW) return kerr(msg, k, "missing value");
+    if (*val == '\0' && k != K_ADMINPW && k != K_RAD_SECRET) return kerr(msg, k, "missing value");
     if (set_value(c, px, k, k, lineno, val, msg)) return -1;
     if (!px->line_of[k]) px->line_of[k] = lineno;
     return 0;
@@ -1221,6 +1254,19 @@ int cfg_write(const cfg_t *c, int with_secrets, char *buf, size_t cap)
     sb_puts(&s, "\n[dialout]\n");
     w_int(&s, K_DO_RAW, c->do_raw_port);
     w_int(&s, K_DO_RFC2217, c->do_rfc2217_port);
+
+    sb_puts(&s, "\n[radius]\n");
+    w_str(&s, K_RAD_ON, nm(n_onoff, 2, c->radius_on));
+    w_ip(&s, K_RAD_SERVER, c->radius_addr, 1);
+    w_int(&s, K_RAD_PORT, c->radius_port);
+    w_key(&s, K_RAD_SECRET);
+    if (with_secrets || c->radius_secret[0] == '\0')
+        w_quoted(&s, c->radius_secret, sizeof c->radius_secret);
+    else
+        sb_puts(&s, "<redacted>");
+    sb_putc(&s, '\n');
+    w_int(&s, K_RAD_TIMEOUT, c->radius_timeout);
+    w_int(&s, K_RAD_TRIES, c->radius_tries);
     return sb_end(&s);
 }
 

@@ -515,7 +515,7 @@ static const struct { const char *text; int line; const char *what; } bad[] = {
     { "[line]\nidle_timeout = -5\n", 2, "idle_timeout: -5 is out of range 0..10080" },
     { "[line]\nrings = 2\n", 2, "unknown key 'rings' in [line]" },
     { "[modem]\nnumber = 5\n", 2, "unknown key 'number' in [modem]" },
-    { "[lines]\n", 1, "unknown section [lines] (sections: network ppp modem modem2 line line2 status log system services dialout)" },
+    { "[lines]\n", 1, "unknown section [lines] (sections: network ppp modem modem2 line line2 status log system services dialout radius)" },
     /* the dial-out modem */
     { "[dialout]\nraw_port = 65536\n", 2, "raw_port: 65536 is out of range 0..65535" },
     { "[dialout]\nrfc2217_port = -1\n", 2, "rfc2217_port: -1 is out of range 0..65535" },
@@ -736,6 +736,9 @@ static void worst(cfg_t *c)
     c->busy_chance = 100;
     c->drop_mean_min = c->session_limit_min = c->idle_timeout_min = 10080;
     memset(c->admin_password, 0xff, CFG_SECRET_MAX);
+    c->radius_on = 1; c->radius_addr = IP(223, 255, 255, 254); c->radius_port = 65535;
+    memset(c->radius_secret, 0xfe, CFG_SECRET_MAX);
+    c->radius_timeout = 10; c->radius_tries = 5;
     c->n_services = CFG_MAX_SERVICES;
     for (i = 0; i < CFG_MAX_SERVICES; i++) {
         cfg_service_t *e = &c->services[i];
@@ -1242,9 +1245,95 @@ static void test_dialout(void)
     CHECK(memcmp(&c, &d, sizeof c) == 0);
 }
 
+/* [radius]: the defaults, a whole section and its round trip, the secret
+ * redacted, and each rule with its line */
+static void test_radius(void)
+{
+    static char text[CFG_TEXT_MAX];
+    cfg_t c, d;
+    const char *src =
+        "[ppp]\nauth = pap\n"
+        "[radius]\nenabled = on\nserver = 192.168.1.10\nport = 1645\n"
+        "secret = \"s3cr\\\"t\\x01\"\ntimeout = 10\ntries = 5\n";
+    static const struct { const char *text; int line; const char *what; } wrong[] = {
+        { "[radius]\nenabled = yes\n", 2, "[radius] enabled: 'yes' is not one of: on, off" },
+        { "[radius]\nserver = 300.1.1.1\n", 2, "[radius] server: '300.1.1.1' is not an IPv4 address" },
+        { "[radius]\nserver = 127.0.0.1\n", 2, "[radius] server: 127.0.0.1 is not a usable host address" },
+        { "[radius]\nport = 0\n", 2, "[radius] port: 0 is out of range 1..65535" },
+        { "[radius]\nport = 65536\n", 2, "[radius] port: 65536 is out of range 1..65535" },
+        { "[radius]\ntimeout = 0\n", 2, "[radius] timeout: 0 is out of range 1..10" },
+        { "[radius]\ntimeout = 11\n", 2, "[radius] timeout: 11 is out of range 1..10" },
+        { "[radius]\ntries = 6\n", 2, "[radius] tries: 6 is out of range 1..5" },
+        { "[radius]\nsecret = <redacted>\n", 2, "[radius] secret: secret is <redacted>" },
+        { "[radius]\nsecret = a b\n", 2, "[radius] secret: unexpected text after the secret" },
+        { "[radius]\nsecret = \"0123456789012345678901234567890123456789012345678901234567890123x\"\n", 2,
+          "[radius] secret: secret is longer than 64 octets" },
+        { "[radius]\nenabled = on\nsecret = x\n", 2, "[radius] server: needed with enabled = on" },
+        { "[radius]\nserver = 10.0.0.9\nenabled = on\n", 3, "[radius] secret: needed with enabled = on" },
+        { "[radius]\nenabled = on\n", 2, "[radius] server: needed with enabled = on" },
+        { "[radius]\ntries = 2\ntries = 3\n", 3, "duplicate key 'tries'" },
+        { "[radius]\nretries = 2\n", 2, "unknown key 'retries' in [radius]" },
+        { "[ppp]\nauth = chap\n", 2, "[ppp] auth: chap needs at least one user" },
+    };
+    size_t i;
+
+    cfg_default(&c);
+    CHECK_EQ_I(c.radius_on, 0); CHECK(c.radius_addr == 0); CHECK_EQ_I(c.radius_port, 1812);
+    CHECK(c.radius_secret[0] == 0); CHECK_EQ_I(c.radius_timeout, 3); CHECK_EQ_I(c.radius_tries, 2);
+    CHECK(cfg_write(&c, 1, text, sizeof text) > 0);
+    CHECK(strstr(text, "\n[radius]\nenabled = off\nserver = none\nport = 1812\nsecret = \"\"\ntimeout = 3\ntries = 2\n") != NULL);
+    /* an empty secret is no secret to hide */
+    CHECK(cfg_write(&c, 0, text, sizeof text) > 0);
+    CHECK(strstr(text, "\nsecret = \"\"\n") != NULL);
+    CHECK_EQ_I(parse(&c, "[radius]\nsecret =\n"), CFG_OK);
+
+    CHECK_EQ_I(parse(&c, src), CFG_OK);
+    if (err[0]) printf("  unexpected: %s\n", err);
+    CHECK_EQ_I(c.radius_on, 1); CHECK(c.radius_addr == IP(192, 168, 1, 10)); CHECK_EQ_I(c.radius_port, 1645);
+    CHECK(strcmp(c.radius_secret, "s3cr\"t\x01") == 0);
+    CHECK_EQ_I(c.radius_timeout, 10); CHECK_EQ_I(c.radius_tries, 5);
+    /* PAP with no user of ours: the server's users only */
+    CHECK_EQ_I(c.n_users, 0); CHECK_EQ_I(c.auth, CFG_AUTH_PAP);
+    CHECK(cfg_write(&c, 1, text, sizeof text) > 0);
+    CHECK(strstr(text, "\nsecret = \"s3cr\\\"t\\x01\"\n") != NULL);
+    CHECK_EQ_I(parse(&d, text), CFG_OK);
+    CHECK(memcmp(&c, &d, sizeof c) == 0);
+    /* redacted: the secret is not in the dump, and the dump does not load */
+    CHECK(cfg_write(&c, 0, text, sizeof text) > 0);
+    CHECK(strstr(text, "\n[radius]\nenabled = on\nserver = 192.168.1.10\nport = 1645\nsecret = <redacted>\n") != NULL);
+    CHECK(strstr(text, "s3cr") == NULL);
+    CHECK_EQ_I(parse(&d, text), CFG_ERR);
+    /* off, a server and secret may stay for later */
+    CHECK_EQ_I(parse(&c, "[radius]\nserver = 10.1.2.3\nsecret = k\n"), CFG_OK);
+    CHECK_EQ_I(c.radius_on, 0);
+
+    for (i = 0; i < sizeof wrong / sizeof wrong[0]; i++) {
+        char want[160];
+        if (wrong[i].line) snprintf(want, sizeof want, "t.conf:%d: %s", wrong[i].line, wrong[i].what);
+        else snprintf(want, sizeof want, "t.conf: %s", wrong[i].what);
+        CHECK_EQ_I(parse(&c, wrong[i].text), CFG_ERR);
+        if (strncmp(err, want, strlen(want)) != 0) printf("    case %u: got \"%s\"\n", (unsigned)i, err);
+        CHECK(strncmp(err, want, strlen(want)) == 0);
+    }
+    /* the same rules on a struct built otherwise */
+    cfg_default(&c);
+    c.radius_on = 1; c.radius_addr = IP(10, 0, 0, 9);
+    CHECK_EQ_I(cfg_validate(&c, err, sizeof err), CFG_ERR);
+    CHECK_EQ_S(err, "[radius] secret: needed with enabled = on");
+    strcpy(c.radius_secret, "k");
+    CHECK_EQ_I(cfg_validate(&c, err, sizeof err), CFG_OK);
+    c.radius_on = 2;
+    CHECK_EQ_I(cfg_validate(&c, err, sizeof err), CFG_ERR);
+    c.radius_on = 0;
+    memset(c.radius_secret, 'x', sizeof c.radius_secret);
+    CHECK_EQ_I(cfg_validate(&c, err, sizeof err), CFG_ERR);
+    CHECK_EQ_S(err, "[radius] secret: longer than 64 octets");
+}
+
 int main(void)
 {
     test_defaults();
+    test_radius();
     test_dialout();
     test_gateway();
     test_more_mods();

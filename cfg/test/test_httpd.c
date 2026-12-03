@@ -1805,10 +1805,33 @@ static void test_pages(void)
     CHECK_EQ_I(post_to("/network", "Host: 192.168.1.2\r\n", "address=10.1.2"), 400);
     CHECK(strstr(resp, "Not saved:</b> [network] address: &#39;10.1.2&#39; is not an IPv4 address</p>") != NULL);
     CHECK(strstr(resp, "action=\"/network\"") != NULL && strstr(resp, "name=\"number\"") == NULL);
+    /* the RADIUS page: under Users, saved like the others, its secret never sent back */
+    len = exchange("GET /radius HTTP/1.0\r\nHost: 192.168.1.2\r\n\r\n", resp, sizeof resp);
+    CHECK(parse_resp(resp, len, &r) && r.code == 200);
+    CHECK(strstr(resp, "<form method=\"post\" action=\"/radius\">") != NULL);
+    CHECK(strstr(resp, "<nav><a href=\"/users\">Users</a><b>RADIUS</b></nav>") != NULL);
+    CHECK_EQ_I(post_to("/radius", "Host: 192.168.1.2\r\n",
+                       "radius=on&radius_server=192.168.1.20&radius_secret=RADSECRET&radius_tries=3"), 303);
+    CHECK(strstr(resp, "\r\nLocation: /radius?saved=1\r\n") != NULL);
+    CHECK_EQ_I(C.radius_on, 1); CHECK(C.radius_addr == 0xC0A80114u); CHECK_EQ_I(C.radius_tries, 3);
+    CHECK(strcmp(C.radius_secret, "RADSECRET") == 0);
+    CHECK_EQ_I(code_of("GET /radius?saved=1 HTTP/1.0\r\nHost: 192.168.1.2\r\n\r\n"), 200);
+    CHECK(strstr(resp, "<p><b>Settings saved.</b></p>") != NULL && strstr(resp, "RADSECRET") == NULL);
+    CHECK(strstr(resp, "A secret is set.") != NULL);
+    CHECK_EQ_I(code_of("GET /users HTTP/1.0\r\nHost: 192.168.1.2\r\n\r\n"), 200);
+    CHECK(strstr(resp, "RADIUS: on, server 192.168.1.20.") != NULL);
+    CHECK_EQ_I(code_of("GET /config HTTP/1.0\r\nHost: 192.168.1.2\r\n\r\n"), 200);
+    CHECK(strstr(resp, "\n[radius]\nenabled = on\nserver = 192.168.1.20\n") != NULL);
+    CHECK(strstr(resp, "\nsecret = <redacted>\n") != NULL && strstr(resp, "RADSECRET") == NULL);
+    CHECK_EQ_I(post_to("/radius", "Host: 192.168.1.2\r\n", "radius_port=70000"), 400);
+    CHECK(strstr(resp, "Not saved:</b> [radius] port: 70000 is out of range 1..65535</p>") != NULL);
+    CHECK(strstr(resp, "action=\"/radius\"") != NULL && strstr(resp, "RADSECRET") == NULL);
     /* behind the login like everything else */
     strcpy(C.admin_password, "pw");
     CHECK_EQ_I(code_of("GET /users HTTP/1.0\r\n\r\n"), 303);
     CHECK(strstr(resp, "\r\nLocation: /login\r\n") != NULL);
+    CHECK_EQ_I(code_of("GET /radius HTTP/1.0\r\n\r\n"), 303);
+    CHECK_EQ_I(post_to("/radius", "", "radius=off"), 401);
     CHECK_EQ_I(post_to("/system", "", "admin_clear=1"), 401);
     C = before;
     fixture();

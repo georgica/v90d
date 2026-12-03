@@ -33,6 +33,14 @@ static const char *const tel_json[]    = { "answered", "busy", "wrong_number", "
 static const char *const tel_html[]    = { "answered", "busy", "wrong number", "abandoned",
                                            "line dropped", "session limit", "idle timeout" };
 
+static const char *const login_text[ST_LOGIN_COUNT] = {
+    "none", "local list accepted", "local list rejected", "RADIUS accepted",
+    "RADIUS rejected, local list accepted", "RADIUS rejected, local list rejected",
+    "RADIUS did not answer, local list accepted", "RADIUS did not answer, local list rejected" };
+static const char *const login_json[ST_LOGIN_COUNT] = {
+    "none", "local_accept", "local_reject", "radius_accept", "radius_reject_local_accept",
+    "radius_reject_local_reject", "radius_silent_local_accept", "radius_silent_local_reject" };
+
 static const char *name_of(const char *const *names, int count, long v)
 {
     return (v >= 0 && v < count) ? names[v] : "unknown";
@@ -557,6 +565,7 @@ static void call_log_text(sbuf_t *b, const st_call_t *c, int port)
     sb_puts(b, "\nResult: "); sb_puts(b, name_of(tel_html, COUNT(tel_html), (long)c->tel_result));
     sb_puts(b, "\nEnded: "); sb_puts(b, name_of(end_html, COUNT(end_html), (long)c->end));
     sb_puts(b, " after "); put_hms(b, c->duration_s, 0);
+    sb_puts(b, "\nLogin: "); sb_puts(b, status_login_text(c->login));
     sb_puts(b, "\n\nOffered: "); offered_list(b, g->offered, 0);
     sb_puts(b, "\nCaller used V.8: "); sb_puts(b, g->used_v8 ? "yes" : "no");
     sb_puts(b, "\nCaller's V.8 menu (CM): ");
@@ -601,6 +610,7 @@ static void call_log_json(sbuf_t *b, const st_call_t *c, int port)
     j_key(b, "dialed"); json_text(b, c->dialed, sizeof c->dialed); sb_putc(b, ',');
     j_str(b, "tel_result", name_of(tel_json, COUNT(tel_json), (long)c->tel_result), ",");
     j_str(b, "end", name_of(end_json, COUNT(end_json), (long)c->end), ",");
+    j_str(b, "login", name_of(login_json, COUNT(login_json), (long)c->login), ",");
     j_key(b, "offered"); sb_putc(b, '['); offered_list(b, g->offered, 1); sb_puts(b, "],");
     j_key(b, "used_v8"); sb_puts(b, g->used_v8 ? "true," : "false,");
     j_key(b, "quick_connect"); sb_puts(b, g->quick_connect ? "true," : "false,");
@@ -630,6 +640,11 @@ static void call_log_json(sbuf_t *b, const st_call_t *c, int port)
         j_str(b, "basis", name_of(basis_json, COUNT(basis_json), (long)e->basis), "}");
     }
     sb_puts(b, "]}\n");
+}
+
+const char *status_login_text(int login)
+{
+    return name_of(login_text, COUNT(login_text), (long)login);
 }
 
 int status_render_call_log(const status_t *const ports[2], int port, uint32_t number, int json,

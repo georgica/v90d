@@ -138,8 +138,17 @@ typedef struct {
                                = not known; the renderers stop at NUL or at
                                21 octets */
     int      tel_result;    /* ST_TEL_* */
+    int      login;         /* how its PPP login went: ST_LOGIN_* */
     st_neg_t neg;
 } st_call_t;
+
+/* How a call's PPP login went, and who decided ([radius], srv/radius.h):
+ * the local user list alone, or the RADIUS server first and the list after
+ * a reject or no answer. status_login_text() says it in words. */
+enum { ST_LOGIN_NONE = 0, ST_LOGIN_LOCAL_OK, ST_LOGIN_LOCAL_BAD, ST_LOGIN_RADIUS_OK,
+       ST_LOGIN_REJECT_LOCAL_OK, ST_LOGIN_REJECT_LOCAL_BAD,
+       ST_LOGIN_SILENT_LOCAL_OK, ST_LOGIN_SILENT_LOCAL_BAD, ST_LOGIN_COUNT };
+const char *status_login_text(int login);
 
 /* IPv4 addresses in host byte order, 0 = none. */
 typedef struct {
