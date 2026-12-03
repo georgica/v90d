@@ -1026,6 +1026,25 @@ static void test_settings_post(void)
     CHECK(parse_resp(resp, len, &r) && r.code == 200 && strstr(resp, "Content-Type: text/css") != NULL);
     CHECK(strstr(resp, "Cache-Control: max-age=86400") != NULL && strstr(resp, "style-src 'self' 'unsafe-inline';") != NULL);
     CHECK(strstr(resp, "prefers-color-scheme:dark") != NULL && strstr(resp, "nav.tb .on,nav.tb b{") != NULL);
+    CHECK(strstr(resp, ":root[data-theme=dark]{color-scheme:dark;--bg:") != NULL
+          && strstr(resp, ":root:not([data-theme=light])") != NULL);
+    /* the light and dark switch: a cookie of a year, then back to the page */
+    len = exchange("GET /theme?t=dark&r=/line HTTP/1.0\r\n\r\n", resp, sizeof resp);
+    CHECK(parse_resp(resp, len, &r) && r.code == 303 && strstr(resp, "Location: /line\r\n") != NULL);
+    CHECK(strstr(resp, "Set-Cookie: theme=dark; Path=/; Max-Age=31536000; SameSite=Lax\r\n") != NULL);
+    len = exchange("GET /theme?t=light&r=/ HTTP/1.0\r\n\r\n", resp, sizeof resp);
+    CHECK(strstr(resp, "Set-Cookie: theme=light;") != NULL && strstr(resp, "Location: /\r\n") != NULL);
+    /* auto takes the cookie away; a way back off this box, or odd, goes to / */
+    len = exchange("GET /theme?t=auto&r=//evil.example/x HTTP/1.0\r\n\r\n", resp, sizeof resp);
+    CHECK(strstr(resp, "Set-Cookie: theme=auto; Path=/; Max-Age=0\r\n") != NULL && strstr(resp, "Location: /\r\n") != NULL);
+    len = exchange("GET /theme?t=dark&r=/line%0d%0aX:1 HTTP/1.0\r\n\r\n", resp, sizeof resp);
+    CHECK(strstr(resp, "Location: /\r\n") != NULL && strstr(resp, "X:1") == NULL);
+    /* the page in the look the cookie names, the switch marking it */
+    len = exchange("GET / HTTP/1.0\r\nCookie: sid=x; theme=dark\r\n\r\n", resp, sizeof resp);
+    CHECK(strstr(resp, "<html lang=\"en\" data-theme=\"dark\">") != NULL && strstr(resp, "<b>Dark</b>") != NULL);
+    CHECK(strstr(resp, "<a href=\"/theme?t=light&amp;r=/\">Light</a>") != NULL);
+    len = exchange("GET / HTTP/1.0\r\nCookie: theme=purple\r\n\r\n", resp, sizeof resp);
+    CHECK(strstr(resp, "<html lang=\"en\">") != NULL && strstr(resp, "Theme: <b>Auto</b>") != NULL);
     /* the port is the page's: a post to /line2 without port=2, or with it
      * escaped, changes nothing */
     {
@@ -2048,7 +2067,13 @@ static void test_login(void)
     CHECK(strstr(resp, "<title>V.9x-OS login</title>") != NULL);
     CHECK(strstr(resp, "<form method=\"post\" action=\"/login\">") != NULL);
     CHECK(strstr(resp, "name=\"user\"") != NULL && strstr(resp, "type=\"password\" name=\"password\"") != NULL);
-    CHECK(strstr(resp, "<nav class=\"tb\"><b>Login</b></nav>") != NULL && strstr(strstr(resp, "href=\"/ui.css") + 5, "href=") == NULL);
+    {   /* nothing to follow but the style sheet and the light and dark switch */
+        const char *a;
+        CHECK(strstr(resp, "<nav class=\"tb\"><b>Login</b></nav>") != NULL);
+        for (a = strstr(resp, "href="); a; a = strstr(a + 5, "href="))
+            CHECK(strncmp(a, "href=\"/ui.css?v=", 16) == 0 || strncmp(a, "href=\"/theme?t=", 15) == 0);
+        CHECK(strstr(resp, "Theme: <b>Auto</b>") != NULL && strstr(resp, "/theme?t=dark&amp;r=/login") != NULL);
+    }
     CHECK(strstr(resp, "s3cret") == NULL && strstr(resp, "Set-Cookie") == NULL);
     CHECK(strstr(resp, "Wrong") == NULL);
     CHECK_EQ_I(code_of("DELETE /login HTTP/1.0\r\n\r\n"), 405);

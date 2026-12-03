@@ -29,15 +29,20 @@
     "<circle cx=\"22\" cy=\"21\" r=\"2\" fill=\"#f2b33d\"/>" \
     "<path d=\"M12 14 L9 5 M28 14 L31 5\" stroke=\"#3d7590\" stroke-width=\"2.5\" stroke-linecap=\"round\"/></svg>"
 
+/* the dark look's colours: when the browser asks for it, or the switch in
+ * the header does (page_theme) */
+#define PAGE_DARK \
+    "--bg:#0b1115;--pn:#131c22;--fg:#e3e9ed;--mu:#9fb0bb;--lb:#b9c7d0;--ln:#26343d;--sf:#1a252c;" \
+    "--hd:#08293a;--tb:#0f3a50;--lk:#7cc4e8;--ok:#2f9e4f;--er:#ff7b6b;--id:#56636c"
+
 /* The style sheet, served at /ui.css (httpd.c): one copy in the browser's
  * cache for all the pages, which stay small */
 #define PAGE_STYLE \
     ":root{color-scheme:light dark;--bg:#e9ecef;--pn:#fff;--fg:#141d23;--mu:#4a5760;--lb:#33414b;" \
     "--ln:#c8cfd5;--sf:#e3e7ea;--hd:#0b3a52;--tb:#154d6a;--sd:#d8e6ee;--ac:#f2b33d;--lk:#0b5c84;" \
     "--ok:#1e7b34;--er:#b3261e;--id:#6b7780}" \
-    "@media(prefers-color-scheme:dark){:root{--bg:#0b1115;--pn:#131c22;--fg:#e3e9ed;--mu:#9fb0bb;" \
-    "--lb:#b9c7d0;--ln:#26343d;--sf:#1a252c;--hd:#08293a;--tb:#0f3a50;--lk:#7cc4e8;--ok:#2f9e4f;" \
-    "--er:#ff7b6b;--id:#56636c}}" \
+    "@media(prefers-color-scheme:dark){:root:not([data-theme=light]){" PAGE_DARK "}}" \
+    ":root[data-theme=dark]{color-scheme:dark;" PAGE_DARK "}:root[data-theme=light]{color-scheme:light}" \
     "*{box-sizing:border-box}" \
     "body{margin:0;padding:16px 12px 24px;background:var(--bg);color:var(--fg);font:13px/1.5 Arial,Helvetica,sans-serif}" \
     "a{color:var(--lk)}" \
@@ -157,6 +162,9 @@ extern int page_fxo_tab;
 extern void (*page_side)(sbuf_t *b);
 /* the box's model as the header names it ("HT802"); NULL: not named */
 extern const char *page_model;
+/* the look the viewer chose with the switch in the header (its cookie,
+ * httpd.c): 0 the browser's, 1 light, 2 dark; set before each page */
+extern int page_theme;
 /* The frame, laid out as a router's set-up pages: the name, the firmware
  * and the model at the top; a row of tabs, one per section; down the left
  * the lamps, the lines at a glance and the pages of this section, then
@@ -181,7 +189,9 @@ static inline void page_top(sbuf_t *b, const char *title, const char *head, int 
     };
     int s, k, here = -1;
 
-    sb_puts(b, "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\n");
+    sb_puts(b, page_theme == 1 ? "<!DOCTYPE html>\n<html lang=\"en\" data-theme=\"light\">"
+             : page_theme == 2 ? "<!DOCTYPE html>\n<html lang=\"en\" data-theme=\"dark\">" : "<!DOCTYPE html>\n<html lang=\"en\">");
+    sb_puts(b, "<head><meta charset=\"utf-8\">\n");
     sb_puts(b, head);
     sb_puts(b, "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n"
                "<title>" PAGE_NAME " "); sb_puts(b, title);
@@ -193,6 +203,20 @@ static inline void page_top(sbuf_t *b, const char *title, const char *head, int 
         sb_puts(b, "<br>");
         if (page_model) { sb_puts(b, "Model: <b>"); sb_puts(b, page_model); sb_puts(b, "</b> &middot; "); }
         sb_puts(b, "<a href=\"/logout\">Logout</a>");
+    }
+    {   /* the look: the browser's, or the one the switch below chose */
+        static const char *const names[3] = { "Auto", "Light", "Dark" }, *const vals[3] = { "auto", "light", "dark" };
+        const char *back = alone ? "/login" : tabs[active].href;
+        int t;
+        sb_puts(b, "<br>Theme: ");
+        for (t = 0; t < 3; t++) {
+            if (t) sb_puts(b, " &middot; ");
+            if (t == page_theme) { sb_puts(b, "<b>"); sb_puts(b, names[t]); sb_puts(b, "</b>"); }
+            else {
+                sb_puts(b, "<a href=\"/theme?t="); sb_puts(b, vals[t]); sb_puts(b, "&amp;r="); sb_puts(b, back);
+                sb_puts(b, "\">"); sb_puts(b, names[t]); sb_puts(b, "</a>");
+            }
+        }
     }
     sb_puts(b, "</p></header>\n<nav class=\"tb\">");
     if (alone) {

@@ -9,6 +9,7 @@ int page_consoles_tab;      /* page.h */
 int page_fxo_tab;           /* page.h */
 void (*page_side)(sbuf_t *b); /* page.h; status_side */
 const char *page_model;     /* page.h; status_model */
+int page_theme;             /* page.h; httpd.c, from the theme cookie */
 
 #define COUNT(a) ((int)(sizeof(a) / sizeof((a)[0])))
 

@@ -179,9 +179,9 @@ static void test_idle(void)
         int n_links = 0;
         CHECK(a != NULL && strncmp(a, "href=\"/ui.css?v=", 16) == 0);    /* first the style sheet */
         for (; a; a = strstr(a + 5, "href=")) { CHECK(a[6] == '/' && a[7] != '/'); n_links++; }
-        /* the style sheet, Logout, the six tabs, Call Log and Refresh down
-         * the side, Full log, the two buttons at the foot */
-        CHECK_EQ_I(n_links, 13);
+        /* the style sheet, Logout, the two looks not in use, the six tabs,
+         * Call Log and Refresh down the side, Full log, the two buttons */
+        CHECK_EQ_I(n_links, 15);
     }
     CHECK(has(html, "<meta http-equiv=\"refresh\" content=\"5\">"));
     /* the look: the router's frame, the line in a box with its state in
