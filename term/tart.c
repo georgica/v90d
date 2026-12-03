@@ -46,14 +46,21 @@ static const char *glyph(char ch)
     case 'A': return ".XX." "X..X" "X..X" "XXXX" "X..X" "X..X" "X..X";
     case 'L': return "X..." "X..." "X..." "X..." "X..." "X..." "XXXX";
     case 'G': return ".XXX" "X..." "X..." "X.XX" "X..X" "X..X" ".XXX";
+    case 'V': return "X..X" "X..X" "X..X" "X..X" "X..X" ".XX." ".XX.";
+    case 'X': return "X..X" "X..X" ".XX." ".XX." ".XX." "X..X" "X..X";
+    case 'O': return ".XX." "X..X" "X..X" "X..X" "X..X" "X..X" ".XX.";
+    case '9': return ".XX." "X..X" "X..X" ".XXX" "...X" "...X" ".XX.";
+    case '.': return "." "." "." "." "." "." "X";
+    case '-': return "..." "..." "..." "XXX" "..." "..." "...";
     default:  return "XXX" ".X." ".X." ".X." ".X." ".X." "XXX";      /* I */
     }
 }
 
-int tart_wordmark(tscr *s, int x0, int y0)
+int tart_wordmark(tscr *s, int x0, int y0) { return tart_wordmark_text(s, x0, y0, "NETSTALGIA"); }
+
+int tart_wordmark_text(tscr *s, int x0, int y0, const char *w)
 {
     static const uint8_t ramp[7] = { TS_WH, TS_WH, TS_LC, TS_LC, TS_C, TS_C, TS_B };
-    const char *w = "NETSTALGIA";
     int x = x0, pass, r, i;
     for (; *w; w++) {
         const char *g = glyph(*w);

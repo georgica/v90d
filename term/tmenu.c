@@ -106,18 +106,22 @@ static int draw_connect(tmenu_t *m, tscr *s)
     tscr_put(s, 0, 0, b, TS_W, -1);
     tscr_put(s, 0, 1, m->cfg.connect ? m->cfg.connect : "CONNECT", TS_WH, -1);
     tart_planet(s, 15, 15, 8);
-    tart_wordmark(s, 31, 9);
+    tart_wordmark_text(s, 31, 9, m->cfg.mark ? m->cfg.mark : "NETSTALGIA");
     tscr_flush(s);
-    tscr_put(s, 32, 13, "O  N  L  I  N  E", TS_YL, -1);
-    tscr_put(s, 52, 13, "since 1999", TS_DK, -1);
-    tscr_put(s, 32, 14, "unlimited dial-up Internet", TS_W, -1);
+    tscr_put(s, 32, 13, m->cfg.tagline[0] ? m->cfg.tagline[0] : "O  N  L  I  N  E", TS_YL, -1);
+    if (!m->cfg.tagline[0]) tscr_put(s, 52, 13, "since 1999", TS_DK, -1);
+    tscr_put(s, 32, 14, m->cfg.tagline[1] ? m->cfg.tagline[1] : "unlimited dial-up Internet", TS_W, -1);
     tscr_fill(s, 0, 16, TSCR_COLS, 1, "▄", TS_DK, -1);
     for (i = 0; i < 3; i++) if (m->cfg.hello[i]) tscr_put(s, 3, 18 + i, m->cfg.hello[i], TS_W, -1);
     tscr_put(s, 3, 22, "ANSI colour? ", TS_WH, -1);
     tscr_put(s, 16, 22, " Y ", TS_K, TS_C);
     tscr_put(s, 20, 22, "/ n", TS_W, -1);
     snprintf(b, sizeof b, "%s │ press Y or N", m->cfg.user ? m->cfg.user : "");
-    foot(m, s, "Welcome to Netstalgia Online", b);
+    {
+        char w[64];
+        snprintf(w, sizeof w, "Welcome to %s", m->cfg.name ? m->cfg.name : "Netstalgia Online");
+        foot(m, s, w, b);
+    }
     if (m->cfg.extra) m->cfg.extra(m->cfg.ctx, 0, s);
     return 22 * 256 + 24;
 }
@@ -393,7 +397,7 @@ static int draw_bye(tmenu_t *m, tscr *s)
 {
     char b[96], c[12];
     clock_of(m, c);
-    snprintf(b, sizeof b, "Thanks for calling Netstalgia Online. Time online: %s.", c);
+    snprintf(b, sizeof b, "Thanks for calling %s. Time online: %s.", m->cfg.name ? m->cfg.name : "Netstalgia Online", c);
     tscr_put(s, 0, 0, b, TS_W, -1);
     tscr_put(s, 0, 2, "NO CARRIER", TS_WH, -1);
     return 3 * 256;
