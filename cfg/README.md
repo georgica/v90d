@@ -419,18 +419,36 @@ cannot be had (the login has ended), the link is followed as any other. The
 page of calls is read again every 15 s: by the script, which waits while a
 log is open, or without script by a `meta refresh`.
 
-It says what we offered, whether the caller used V.8, the furthest stage
-reached, the modulation chosen, whether data mode was reached and why the
-modem ended the call, then a timeline of the changes up to data mode
-(`STATUS_NEG_EVENTS`, 16; when there are more, the last place holds the
-newest and the log says how many are missing). The stage, modulation and
-error names are libv90modem's (`v90m_phase_name`, `v90m_conn_name`,
-`v90m_err_name`: see its docs/api.md, "Start-up diagnostics"), with what
-that means: a modulation is "none" until the library takes it as chosen, so
-the fallbacks tried for a caller without V.8 do not all show, and stage `v8`
-is also passed by a caller that sends no V.8. The error is "none" when the
-call ended while the modem was still running, for instance because the
-caller hung up.
+It says what we offered, whether the caller used V.8, the caller's V.8 menu
+(CM) and our joint menu (JM), the furthest stage reached, the modulation
+chosen, the one the modem was last on and why, whether data mode was reached
+and why the modem ended the call, then a timeline of the changes up to data
+mode (`STATUS_NEG_EVENTS`, 16; when there are more, the last place holds the
+newest and the log says how many are missing). The names of stages,
+modulations and errors are libv90modem's (`v90m_phase_name`,
+`v90m_conn_name`, `v90m_err_name`: see its docs/api.md, "Start-up
+diagnostics" and "The negotiation").
+
+- A modulation is "chosen" only once the library takes it as such. "Last on"
+  and a timeline line's `on ...` say more: `fallback`, ours for a caller
+  without V.8, nothing of the caller heard on it; `heard`, the caller's
+  signal for it came (x2 and K56flex too); `V.8`, the JM chose it; `QC`, a
+  V.92 Quick Connect.
+- The menus list what V.8 itself names (V.23 and V.17 too, which the modem
+  does not have). "Not received": no CM came, or none we understood. "None
+  (V.92 Quick Connect)": a Quick Connect took V.8's place, which has no
+  menus. One that fell back to V.8 shows that V.8's menus.
+- "PCM (Analog)" and "PCM (Digital)" are the ends of a V.90 or V.92
+  connection: the caller's is the analogue one, ours the digital one. "V.8
+  yes" also stands from the moment V.8 chose a modulation.
+- Stage `v8` is also passed by a caller that sends no V.8.
+- The error is "none" when the call ended while the modem was still running,
+  for instance because the caller hung up.
+
+In the JSON, `quick_connect` is `true` or `false`; `v8_menu` is `null` or
+`{"cm":{"modes":[...],"pcm":[...]},"jm":{...}}`; `trying` and `basis`
+(`none`, `trying`, `heard`, `v8`, `qc`) stand in the object and in each
+event.
 
 ## Status views
 

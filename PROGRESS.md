@@ -3708,3 +3708,59 @@ two boxes, no SIP, no exchange.
   did not before #62. Defined now; `make -C fw/obi test` passes (obinv 29,
   scripts 109). The Grandstream images are as 0.16.0's, which passed the bench
   HT802 (V.92 54666/40000, V.34 33600/33600, no frames resent).
+
+## The negotiation log: V.8 menus and fallbacks (2026-11-28): host-tested
+
+Needs `v90m_get_negotiation` and `V90M_OPT_NEG_EVENTS`, first released in
+libv90modem 0.8.0, which `fw/setup.sh` pins since 0.15.0. The results below
+were from builds on unreleased library commits (32a842c, then 5406d5d)
+before that release.
+
+- The log shows the caller's V.8 menu (CM) and our joint menu (JM), with the
+  PCM ends as "PCM (Analog)" and "PCM (Digital)". After a V.92 Quick Connect,
+  which has no menus, it says so; the JSON gains `quick_connect`.
+- "Last on" and the timeline show the modulation the start-up is on and why,
+  the fallbacks for a caller without V.8 among them.
+- dce records on `V90M_EV_NEGOTIATION` instead of looking every 10 ms.
+- A line or summary with a modulation chosen by V.8 reads "V.8 yes": the
+  library names the choice before `used_v8` is set.
+
+This lifts the first two of the limits of 0.7.4 listed above.
+
+Run on the same x86-64 VM, on these sources and that library: `make check`,
+ALL HOST CHECKS PASS, and `make check-ns`, ns_call 523 checks, ns_nat 95,
+ns_upnp 14, all with 0 failures (no pppd on the VM). 209 suite results in the
+`make check` log, 0 failures. No ARM test has run.
+
+On a box, with firmware built from this change before the Quick Connect,
+PCM and "V.8 yes" wording: two answered calls to V.90 data mode, the first
+with a V.92 Quick Connect (read from its timeline and missing menus), the
+second with it turned off at the caller, whose CM and our JM showed. Both
+ended in PPP negotiation (the owner's finding). The final wording has not
+been run on a box.
+
+A V.92 Quick Connect now has a basis of its own, `qc` in the JSON and
+`(QC)` in the timeline, where it read `v8`. It needs `V90M_BASIS_QC`
+(libv90modem 5406d5d, released in 0.8.0). On these sources and that library, on an x86-64 VM:
+`make check`, ALL HOST CHECKS PASS, 209 suite results, 0 failures, and
+`make check-ns`, ns_call 523, ns_nat 95, ns_upnp 14 checks, all with 0
+failures (no pppd on the VM). No ARM test has run.
+
+On a box, with firmware built from those sources: one answered call with a
+Quick Connect reached V.90 data mode at 16.2 s. The log read "Last on: V.90
+(V.92 Quick Connect)" with `(QC)` in the timeline. The call ended at 48 s as
+"error", modem error "none"; the owner reports that PPP failed through a
+fault on their side. A call without Quick Connect has not been tried on this
+build.
+
+On 0.16.1 with the released libv90modem 0.8.0 (2026-12-02), on an x86-64
+VM: `make check`, ALL HOST CHECKS PASS. `make check-ns`: ns_nat 95 and
+ns_upnp 14 checks pass; ns_call fails 3 of 523, all in one case
+(ns_call.c:1876, a V.90 call that renegotiates never gets IP up), and main
+at 0.16.1 fails the same 3 on the same VM, so they are not this change's.
+No ARM test has run. On a box, one answered call without Quick Connect,
+from the HT813's dial-out modem at its default `AT+MS=V34`: the log showed
+the caller's CM (V.34, V.32bis, V.22bis, V.21, no PCM) and our JM (the
+same), "Last on: V.34 (chosen by V.8)", V.8 yes in the timeline, and data
+mode at 8.7 s (CONNECT 26400 at the caller). It ended "error" at 40 s,
+not looked into.

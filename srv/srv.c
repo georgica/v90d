@@ -505,6 +505,18 @@ static uint32_t offered_of(unsigned m)
     return o;
 }
 
+/* the status page's V.8 bits and reasons are the library's */
+#define NEG_SAME(a, b) ((int)(a) == (int)(b))
+typedef char neg_values_same[(NEG_SAME(ST_V8_V34, V90M_V8_V34) && NEG_SAME(ST_V8_V34HD, V90M_V8_V34HD)
+    && NEG_SAME(ST_V8_V32, V90M_V8_V32) && NEG_SAME(ST_V8_V22, V90M_V8_V22) && NEG_SAME(ST_V8_V17, V90M_V8_V17)
+    && NEG_SAME(ST_V8_V29, V90M_V8_V29) && NEG_SAME(ST_V8_V27TER, V90M_V8_V27TER)
+    && NEG_SAME(ST_V8_V26TER, V90M_V8_V26TER) && NEG_SAME(ST_V8_V26BIS, V90M_V8_V26BIS)
+    && NEG_SAME(ST_V8_V23, V90M_V8_V23) && NEG_SAME(ST_V8_V23HD, V90M_V8_V23HD) && NEG_SAME(ST_V8_V21, V90M_V8_V21)
+    && NEG_SAME(ST_V8_PCM_ANALOG, V90M_V8_PCM_ANALOG) && NEG_SAME(ST_V8_PCM_DIGITAL, V90M_V8_PCM_DIGITAL)
+    && NEG_SAME(ST_V8_PCM_V91, V90M_V8_PCM_V91) && NEG_SAME(ST_BASIS_NONE, V90M_BASIS_NONE)
+    && NEG_SAME(ST_BASIS_TRYING, V90M_BASIS_TRYING) && NEG_SAME(ST_BASIS_HEARD, V90M_BASIS_HEARD)
+    && NEG_SAME(ST_BASIS_V8, V90M_BASIS_V8) && NEG_SAME(ST_BASIS_QC, V90M_BASIS_QC)) ? 1 : -1];
+
 /* the negotiation log of the call that ended, for its line of history */
 static void neg_history(const srv_t *s, st_neg_t *h)
 {
@@ -515,12 +527,18 @@ static void neg_history(const srv_t *s, st_neg_t *h)
     h->offered = s->neg_offered;
     h->used_v8 = n.used_v8; h->data_reached = n.data_reached;
     h->stage = n.phase; h->modulation = n.selected; h->error = n.error;
+    h->trying = n.trying; h->basis = n.basis;
+    h->quick_connect = n.quick_connect;
+    h->far_menu = n.far_menu;
+    h->cm_modes = n.cm_modes; h->cm_pcm = n.cm_pcm; h->jm_modes = n.jm_modes; h->jm_pcm = n.jm_pcm;
     h->dropped = n.dropped;
     for (i = 0; i < n.n_events && i < STATUS_NEG_EVENTS; i++) {
         h->events[i].at_ms = n.events[i].at_ms;
         h->events[i].stage = n.events[i].phase;
         h->events[i].modulation = n.events[i].selected;
         h->events[i].used_v8 = n.events[i].used_v8;
+        h->events[i].trying = n.events[i].trying;
+        h->events[i].basis = n.events[i].basis;
     }
     h->n_events = i;
 }

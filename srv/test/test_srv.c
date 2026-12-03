@@ -254,6 +254,8 @@ static void test_v22bis_call(void)
         CHECK(h->neg.modulation && strcmp(h->neg.modulation, "V.22bis") == 0);
         CHECK(h->neg.error && strcmp(h->neg.error, "none") == 0);
         CHECK(h->neg.n_events >= 2 && h->neg.dropped == 0);
+        CHECK(h->neg.far_menu && (h->neg.cm_modes & ST_V8_V22) && (h->neg.jm_modes & ST_V8_V22));
+        CHECK(h->neg.trying && strcmp(h->neg.trying, "V.22bis") == 0 && h->neg.basis == ST_BASIS_V8);
         CHECK(h->neg.events[0].stage && strcmp(h->neg.events[0].stage, "tone") == 0);
         CHECK(strcmp(h->neg.events[h->neg.n_events - 1].stage, "data") == 0);
         {
@@ -311,7 +313,20 @@ static void test_silent_caller_log(void)
     h = status_call(&S.status, 0);
     CHECK(h && h->neg.valid && !h->neg.used_v8 && !h->neg.data_reached);
     CHECK(h && h->neg.error && strcmp(h->neg.error, "none") != 0);
-    if (h && status_render_call_log(one, 1, h->number, 0, page, sizeof page) > 0) printf("%s", page);
+    /* no menu from it, and the fallbacks tried show, nothing heard on any */
+    CHECK(h && !h->neg.far_menu && h->neg.basis == ST_BASIS_TRYING);
+    if (h) {
+        unsigned k, tried = 0, v22 = 0, v21 = 0;
+        for (k = 0; k < h->neg.n_events; k++) {
+            const st_neg_event_t *e = &h->neg.events[k];
+            if (e->basis != ST_BASIS_TRYING || !e->trying) continue;
+            tried++; v22 |= strcmp(e->trying, "V.22bis") == 0; v21 |= strcmp(e->trying, "V.21") == 0;
+        }
+        CHECK(tried >= 2 && v22 && v21);
+    }
+    CHECK(h && status_render_call_log(one, 1, h->number, 0, page, sizeof page) > 0);
+    if (h) printf("%s", page);
+    CHECK(h && strstr(page, "Caller's V.8 menu (CM): not received\n") && strstr(page, ", on V.21 (fallback)\n"));
 
     place_call("5551234", 6000);
     run_ms(3000);

@@ -84,11 +84,32 @@ typedef enum {
 /* How the modem's start-up of an answered call went: the negotiation log.
  * The names are libv90modem's own (static strings, NULL = not known). */
 #define STATUS_NEG_EVENTS 16
+/* why the start-up is on a modulation (libv90modem's v90m_basis) */
+enum { ST_BASIS_NONE = 0, ST_BASIS_TRYING, ST_BASIS_HEARD, ST_BASIS_V8, ST_BASIS_QC };
+/* V.8's modulation modes, bit n for item n of Table 4/V.8, and its PCM
+ * modem availability (libv90modem's V90M_V8_*) */
+#define ST_V8_V34     0x0002u
+#define ST_V8_V34HD   0x0004u
+#define ST_V8_V32     0x0008u
+#define ST_V8_V22     0x0010u
+#define ST_V8_V17     0x0020u
+#define ST_V8_V29     0x0040u
+#define ST_V8_V27TER  0x0080u
+#define ST_V8_V26TER  0x0100u
+#define ST_V8_V26BIS  0x0200u
+#define ST_V8_V23     0x0400u
+#define ST_V8_V23HD   0x0800u
+#define ST_V8_V21     0x1000u
+#define ST_V8_PCM_ANALOG  1u
+#define ST_V8_PCM_DIGITAL 2u
+#define ST_V8_PCM_V91     4u
 typedef struct {
     uint32_t    at_ms;          /* since the answer */
     const char *stage;          /* the furthest stage reached */
     const char *modulation;     /* chosen */
     int         used_v8;
+    const char *trying;         /* the modulation the start-up is on */
+    int         basis;          /* why: ST_BASIS_* */
 } st_neg_event_t;
 typedef struct {
     int         valid;          /* 0 = no modem ran for this call */
@@ -96,6 +117,11 @@ typedef struct {
     int         used_v8;
     int         data_reached;
     const char *stage, *modulation, *error;
+    const char *trying;         /* as in the events, the last one */
+    int         basis;
+    int         quick_connect;  /* V.92 Quick Connect stood in V.8's place: no menus */
+    int         far_menu;       /* the caller's V.8 menu came: the next four */
+    uint32_t    cm_modes, cm_pcm, jm_modes, jm_pcm;    /* ST_V8_*, ST_V8_PCM_* */
     unsigned    n_events, dropped;
     st_neg_event_t events[STATUS_NEG_EVENTS];
 } st_neg_t;
