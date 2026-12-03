@@ -67,13 +67,14 @@ the stock firmware stays in the box, one click away.
   (1 800 227 3425), on every port, whatever its service: see below.
 - Numbers that connect straight to a service, raw or over telnet: your own
   and Netstalgia's (a game server, a text service): see below.
-- A web interface ("Nestaliga") for all of it, in four sections: Status
-  (dashboard, calls), Phone (line, modem, users), Services (bulletin boards,
-  numbers to services) and System (network, system, firmware), with a
-  Consoles page (the
-  Dreamcast switches and the Saturn matchmaking switch) when a port uses one
-  of those services. The pages follow the box: both phone ports on an HT802,
-  a single port on a one-port box.
+- A web interface, **V.9x-OS**, for all of it, laid out as a router's set-up
+  pages: six tabs (Status, Phone Lines, Modem, Users, Services,
+  Administration), and down the left the box's lamps, its lines at a glance
+  and the pages of the tab. It has a Consoles page (the Dreamcast switches
+  and the Saturn matchmaking switch) when a port uses one of those services,
+  follows the box (both phone ports on an HT802, a single port on a one-port
+  box), comes light or dark (the browser's choice, or the switch in its
+  header), and fits a phone as well as a wide screen. See below.
 - A plain-text diagnostics page at **`/log`** (behind the same login): the
   box's recent log and the kernel's, to read or save and attach to a bug
   report, so a board that misbehaves need not be opened for a serial console.
@@ -94,6 +95,21 @@ the stock firmware stays in the box, one click away.
   if so, offers it on the Firmware page with one-click install. It contacts
   no one until you turn it on, and installs nothing without a click. See
   [FLASHING.md](FLASHING.md).
+
+## The web interface
+
+Open the box's address in a browser. These are the real pages of an HT802
+on the bench, during a V.92 call that logged in through RADIUS.
+
+![The Status page during a call: Line 2 connected at 54666 / 40000 bit/s, the lamps, the recent calls](docs/img/webui-status.png)
+
+| | |
+|---|---|
+| ![The same page in the dark look](docs/img/webui-status-dark.png) | ![On a phone: the tabs scroll, the lines at a glance on one strip](docs/img/webui-phone.png) |
+| ![The login](docs/img/webui-login.png) | ![Users > RADIUS](docs/img/webui-radius.png) |
+
+Every page carries the light and dark switch in its header (Auto follows the
+browser). No page needs a script; none fetches anything from elsewhere.
 
 ## 1 800 BBS DIAL
 
@@ -341,7 +357,7 @@ checks the users file.
 The HT813 has a LINE (FXO) jack as well as its phone jack. There, v90d is
 also a modem for a computer on your network to dial out with, reached over
 TCP on the box's address (the box is on its WAN and LAN jacks alike). It is
-**off until you turn it on**: under Phone > Modem (FXO) in the web pages,
+**off until you turn it on**: under Phone Lines > Modem (FXO) in the web pages,
 give one or both of its services a TCP port (0 is off). The examples below
 use 2218 and 2217. The modem itself is set by AT commands, as below.
 

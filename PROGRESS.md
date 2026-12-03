@@ -3829,3 +3829,30 @@ not looked into.
 - Not tried against a real FreeRADIUS, nor on a box: the bench check is
   in README.md, "RADIUS". No ARM test has run (the release images and the
   OBi200 image build).
+
+## 0.17.0: V.9x-OS, RADIUS (issue #36), the negotiation log (#66)
+
+- The web interface is **V.9x-OS**, laid out as a router's set-up pages: the
+  name, firmware and model at the top; six tabs (Status, Phone Lines, Modem,
+  Users, Services, Administration); down the left of every page the box's
+  lamps, its lines at a glance, the tab's pages and Refresh. The Status page
+  shows each line in a box with its state in the title bar, the recent calls,
+  the box and a word of help, then the selected port's details. A router's
+  login. Light and dark: the browser's choice, or the Auto / Light / Dark
+  switch in the header (a cookie; the page comes in that look, no script).
+  Fluid up to 1600 px; below 900 the boxes stack; below 640 the tabs scroll
+  and the left column becomes a strip. The style sheet is served at /ui.css
+  (kept a day, its address marked with its text), so the pages are some
+  6 KB smaller. The old name, Nestaliga, is gone.
+- RADIUS for the dial-up logins (see the entry above): a login goes to the
+  server first; a reject or no answer leaves it to the local user list. Its
+  own page under Users. Bench, HT802 + USR 56K + FreeRADIUS 3.2.8 on the LAN
+  (Message-Authenticator required both ways): PAP, CHAP-MD5, MS-CHAPv2 and
+  MS-CHAPv2 with 128-bit MPPE (keys from the server) accepted by RADIUS; a
+  user the server does not know accepted by the local list; a wrong password
+  refused by both; the server stopped: the local list after the timeout.
+  MS-CHAP v1 through RADIUS is host-tested only.
+- marrold's negotiation log (#66): the V.8 menus, the fallbacks and Quick
+  Connect in each call's log.
+- Tests: all 44 host groups pass; the HT802, HT801, HT813 and OBi200 files
+  build.
