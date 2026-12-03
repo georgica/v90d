@@ -754,7 +754,7 @@ static void side(sbuf_t *b)
     sb_puts(b, "<div class=\"pn\" role=\"img\" aria-label=\"The box's lamps\"><small>");
     sb_puts(b, page_model ? page_model : "v90d");
     sb_puts(b, " FRONT PANEL</small><div class=\"fp\">");
-    lamp(b, "lg", "PWR"); lamp(b, "lg", "LAN");
+    lamp(b, "gr", "PWR"); lamp(b, "gr", "LAN");
     for (i = 0; i < n; i++)
         lamp(b, side_p[i]->line == ST_LINE_IDLE ? NULL : "la", i ? "PH 2" : n == 2 ? "PH 1" : "PHONE");
     sb_puts(b, "</div></div><p>At a glance</p><div class=\"pn\">");
