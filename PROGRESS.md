@@ -3764,3 +3764,68 @@ the caller's CM (V.34, V.32bis, V.22bis, V.21, no PCM) and our JM (the
 same), "Last on: V.34 (chosen by V.8)", V.8 yes in the timeline, and data
 mode at 8.7 s (CONNECT 26400 at the caller). It ended "error" at 40 s,
 not looked into.
+
+## RADIUS for the dial-up logins (issue #36): host-tested
+
+- The PPP logins can go to a RADIUS server (RFC 2865) as well as to the
+  box's own user list. Off until turned on, on its own page, RADIUS
+  (`/radius`), beside Users (or `[radius]` in the file): the switch, the
+  server's address, its port (1812), the shared secret (a password field:
+  empty keeps it, never shown back, `<redacted>` in a dump), the wait for
+  an answer (3 s, 1..10), the tries (2, 1..5), and Require
+  Message-Authenticator (on). The Users page says whether RADIUS is on.
+- The order, as the owner chose it: the server first. Its accept lets the
+  caller in. Its reject, or no answer within the wait times the tries,
+  leaves the login to the user list, so a user listed there can always log
+  in; with RADIUS on the list may be empty. The daemon's log has a line per
+  login sent ("login "alice" (PAP): RADIUS rejected, local list
+  accepted"), the call's log a "Login:" line ("RADIUS accepted", "RADIUS
+  did not answer, local list rejected"; JSON `login`). A WebTV box's
+  built-in login is never sent.
+- All four logins: PAP (User-Password hidden as 5.2 has it), CHAP-MD5
+  (CHAP-Password, CHAP-Challenge), MS-CHAP v1 and MS-CHAPv2 (RFC 2548's
+  Microsoft attributes). For MS-CHAPv2 the caller gets the server's
+  MS-CHAP2-Success (an accept without one counts as a reject: the caller
+  would refuse ours), and MPPE is keyed from MS-MPPE-Send-Key and -Recv-Key
+  (decrypted per RFC 2548 2.4.2); for v1 from MS-CHAP-MPPE-Keys (the LAN
+  Manager key and the NT hash's hash, as FreeRADIUS and pppd's radius
+  plugin read it). An MS-CHAP v1 answer without the NT response stays
+  local and is refused, as before.
+- BlastRADIUS (CVE-2024-3596): every request carries a Message-Authenticator
+  (RFC 3579 HMAC-MD5), first; every answer must carry a right one, which is
+  checked before anything else in it is read (then the Response
+  Authenticator, then the code). An answer without one is dropped, so such
+  a server counts as not answering and the list decides. Require
+  Message-Authenticator off takes such answers, for an old server only
+  (logged as a warning when set). A bad one is dropped either way.
+- The line never waits: PPP hands the login over (`check_cb`) and leaves it
+  pending; `ppp_auth_done` brings the verdict, with the keys. While pending,
+  a repeated CHAP Response is dropped, a repeated PAP request only moves
+  the identifier of the answer to come; no challenge goes out again and no
+  login timer runs (the client always answers within its tries; the 90 s
+  login limit of a call still stands). A late verdict, for a login that is
+  gone, is ignored. One UDP socket connected to the server, read in the
+  daemon's loop every 10 ms; a request per port, four slots; fixed buffers.
+- Request attributes besides the login: NAS-Identifier `v90d`,
+  NAS-IP-Address (the LAN address, when the box has one), NAS-Port (1 or
+  2), NAS-Port-Type Async, Service-Type Framed-User, Framed-Protocol PPP,
+  Called-Station-Id (the number dialled).
+- Tests: ppp test_ppp (pending PAP, CHAP-MD5, MS-CHAPv2 and MS-CHAP v1
+  logins accepted, rejected and unanswered, repeats while pending, stale
+  and late verdicts, what is never sent); srv test_radius (229 checks: RFC
+  2865 7.1's request and accept, RFC 2104 / 2202 HMAC-MD5 vectors, the
+  salted keys there and back, every method against a RADIUS server written
+  for the tests, answers without or with a bad Message-Authenticator,
+  hostile and damaged answers, the client's retries and timeouts over UDP
+  on 127.0.0.1); srv test_radsvc (70 checks: whole V.22bis calls through
+  the daemon's glue to that server: accepted there for a user the box does
+  not know, rejected there and accepted or refused here, no answer and the
+  list after two tries a second apart, a server without
+  Message-Authenticators refused and then allowed, CHAP-MD5, MS-CHAPv2 with
+  the server's answer and keys, RADIUS off, a WebTV box); cfg test_config,
+  test_settings, test_httpd, test_status (the section, the page, its
+  posts, the secret never shown, the call log's line). These tests were
+  written with the code.
+- Not tried against a real FreeRADIUS, nor on a box: the bench check is
+  in README.md, "RADIUS". No ARM test has run (the release images and the
+  OBi200 image build).

@@ -134,7 +134,7 @@ for them with the DIL; ours just sends what it asks for).
 | `ppp/` | PPP server: HDLC framing, LCP, PAP/CHAP, IPCP, CCP with Deflate and MPPC (`ppp_deflate`, `ppp_mppc`) | yes |
 | `dce/` | one-call glue: modem + V.42 + PPP | yes |
 | `tel/` | telephony layer: tones, DTMF and pulse digits, number check, busy, drops, limits | yes |
-| `srv/` | the server (tel + dce + cfg + status) and the Linux daemon `v90d`: line back end, TUN, NAT by nftables netlink; the console services (`console`, `dclist`, `dcnow`, `upnp`, `saturn`); the bulletin board calls (`bbs`, `telnet`, `bbslink`) | yes |
+| `srv/` | the server (tel + dce + cfg + status) and the Linux daemon `v90d`: line back end, TUN, NAT by nftables netlink; the console services (`console`, `dclist`, `dcnow`, `upnp`, `saturn`); the bulletin board calls (`bbs`, `telnet`, `bbslink`); the RADIUS client (`radius`, `radsvc`) | yes |
 | `test/` | `test.h`, the test harness of every sub-project; the rig's test | no |
 | `rig/` | real-modem test rig that rides the stock firmware's SIP/RTP (`modemterm`, `sipmodem`, `pppcall`) | no |
 | `peers/`, `refs/` | reference implementations and the ITU texts | no |
