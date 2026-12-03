@@ -164,6 +164,11 @@
  *                             password is
  *   timeout = 3               seconds for an answer, 1..10
  *   tries = 2                 times a request is sent, 1..5
+ *   require_message_authenticator = on
+ *                             on | off: drop a reply that has no
+ *                             Message-Authenticator (RFC 3579), the defence
+ *                             against BlastRADIUS (CVE-2024-3596). Keep it on;
+ *                             off only for an old server that cannot send one
  *
  * Numbers are plain decimal without leading zeros. Addresses are dotted
  * quads without leading zeros.
@@ -341,6 +346,7 @@ typedef struct {
     char       radius_secret[CFG_SECRET_MAX + 1];   /* the shared secret, "" = none */
     int        radius_timeout;  /* seconds to wait for an answer, 1..10 */
     int        radius_tries;    /* times a request is sent, 1..5 */
+    int        radius_require_ma;   /* 1 = a reply without a Message-Authenticator is dropped (BlastRADIUS) */
     /* port 2; the [modem] and [line] fields above and ppp_peer are port 1 */
     cfg_port_t port2;
 } cfg_t;

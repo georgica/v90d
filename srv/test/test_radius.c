@@ -63,27 +63,30 @@ static void test_rfc2865(void)
     CHECK_EQ_I(radius_unhide(hid, 16, SECRET, SL, req + 4, back), 0);
     CHECK(memcmp(back, "arctangent\0\0\0\0\0\0", 16) == 0);
     /* the accept reads as one, and fails with a bit changed anywhere */
-    CHECK_EQ_I(radius_reply(acc, sizeof acc, req, SECRET, SL, PPP_AUTH_PAP, 0, &r), 0);
+    /* the RFC's accept has no Message-Authenticator: dropped unless the
+     * owner allows that (an old server), and then it reads as an accept */
+    CHECK_EQ_I(radius_reply(acc, sizeof acc, req, SECRET, SL, PPP_AUTH_PAP, 0, 1, &r), -1);
+    CHECK_EQ_I(radius_reply(acc, sizeof acc, req, SECRET, SL, PPP_AUTH_PAP, 0, 0, &r), 0);
     CHECK_EQ_I(r.verdict, RADIUS_ACCEPT);
     CHECK_EQ_I(r.code, RADIUS_ACCESS_ACCEPT);
     for (i = 0; i < sizeof acc; i++) {
         if (i == 2 || i == 3) continue;     /* the length: covered below */
         acc[i] ^= 0x10;
-        CHECK_EQ_I(radius_reply(acc, sizeof acc, req, SECRET, SL, PPP_AUTH_PAP, 0, &r), -1);
+        CHECK_EQ_I(radius_reply(acc, sizeof acc, req, SECRET, SL, PPP_AUTH_PAP, 0, 0, &r), -1);
         acc[i] ^= 0x10;
     }
     /* another secret, another request */
-    CHECK_EQ_I(radius_reply(acc, sizeof acc, req, (const uint8_t *)"xyzzy5462", SL, PPP_AUTH_PAP, 0, &r), -1);
+    CHECK_EQ_I(radius_reply(acc, sizeof acc, req, (const uint8_t *)"xyzzy5462", SL, PPP_AUTH_PAP, 0, 0, &r), -1);
     req[5] ^= 1;
-    CHECK_EQ_I(radius_reply(acc, sizeof acc, req, SECRET, SL, PPP_AUTH_PAP, 0, &r), -1);
+    CHECK_EQ_I(radius_reply(acc, sizeof acc, req, SECRET, SL, PPP_AUTH_PAP, 0, 0, &r), -1);
     req[5] ^= 1;
     /* padding past the Length is not read; a Length past the datagram is no packet */
     {
         uint8_t pad[64];
         memcpy(pad, acc, sizeof acc); memset(pad + sizeof acc, 0xee, sizeof pad - sizeof acc);
-        CHECK_EQ_I(radius_reply(pad, sizeof pad, req, SECRET, SL, PPP_AUTH_PAP, 0, &r), 0);
-        CHECK_EQ_I(radius_reply(acc, sizeof acc - 1, req, SECRET, SL, PPP_AUTH_PAP, 0, &r), -1);
-        CHECK_EQ_I(radius_reply(acc, 19, req, SECRET, SL, PPP_AUTH_PAP, 0, &r), -1);
+        CHECK_EQ_I(radius_reply(pad, sizeof pad, req, SECRET, SL, PPP_AUTH_PAP, 0, 0, &r), 0);
+        CHECK_EQ_I(radius_reply(acc, sizeof acc - 1, req, SECRET, SL, PPP_AUTH_PAP, 0, 0, &r), -1);
+        CHECK_EQ_I(radius_reply(acc, 19, req, SECRET, SL, PPP_AUTH_PAP, 0, 0, &r), -1);
     }
     /* the password hiding over more than one block, and its bound */
     {
@@ -228,16 +231,16 @@ static void test_methods(void)
     n = mk_req(req, &l, 3, ra, NULL);
     m = radsrv_answer(&f, req, n, rep);
     CHECK_EQ_I(f.bad_ma, 0);
-    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, l.method, l.id, &r), 0);
+    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, l.method, l.id, 1, &r), 0);
     CHECK_EQ_I(r.verdict, RADIUS_ACCEPT);
     l.value = (const uint8_t *)"elsewhera";
     n = mk_req(req, &l, 4, ra, NULL);
     m = radsrv_answer(&f, req, n, rep);
-    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, l.method, l.id, &r), 0);
+    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, l.method, l.id, 1, &r), 0);
     CHECK_EQ_I(r.verdict, RADIUS_REJECT); CHECK_EQ_I(r.code, RADIUS_ACCESS_REJECT);
     /* an answer to another request (its identifier) is not ours */
     req[1]++;
-    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, l.method, l.id, &r), -1);
+    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, l.method, l.id, 1, &r), -1);
 
     /* CHAP-MD5 */
     l.method = PPP_AUTH_CHAP; l.id = 0x77; l.challenge = chal; l.clen = 16;
@@ -249,13 +252,13 @@ static void test_methods(void)
     l.value = val; l.vlen = 16;
     n = mk_req(req, &l, 5, ra, NULL);
     m = radsrv_answer(&f, req, n, rep);
-    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, l.method, l.id, &r), 0);
+    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, l.method, l.id, 1, &r), 0);
     CHECK_EQ_I(r.verdict, RADIUS_ACCEPT);
     CHECK_EQ_I(r.keys.has_keys, 0);
     val[3] ^= 1;
     n = mk_req(req, &l, 6, ra, NULL);
     m = radsrv_answer(&f, req, n, rep);
-    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, l.method, l.id, &r), 0);
+    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, l.method, l.id, 1, &r), 0);
     CHECK_EQ_I(r.verdict, RADIUS_REJECT);
 
     /* MS-CHAPv2: the Success and the keys, as the user table would make them */
@@ -266,7 +269,7 @@ static void test_methods(void)
     l.value = val; l.vlen = 49;
     n = mk_req(req, &l, 7, ra, NULL);
     m = radsrv_answer(&f, req, n, rep);
-    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, l.method, l.id, &r), 0);
+    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, l.method, l.id, 1, &r), 0);
     CHECK_EQ_I(r.verdict, RADIUS_ACCEPT);
     CHECK_EQ_I(r.keys.has_resp, 1);
     CHECK_EQ_I(r.keys.has_keys, 1);
@@ -278,25 +281,27 @@ static void test_methods(void)
         CHECK(memcmp(r.keys.send, s, 16) == 0 && memcmp(r.keys.recv, rv, 16) == 0);
     }
     /* the Success for another CHAP identifier is not taken: counted as a reject */
-    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, l.method, (uint8_t)(l.id + 1), &r), 0);
+    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, l.method, (uint8_t)(l.id + 1), 1, &r), 0);
     CHECK_EQ_I(r.verdict, RADIUS_REJECT); CHECK_EQ_I(r.no_success, 1);
     /* an accept without the Success is no use for MS-CHAPv2 */
     f.no_success = 1;
     m = radsrv_answer(&f, req, n, rep);
     f.no_success = 0;
-    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, l.method, l.id, &r), 0);
+    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, l.method, l.id, 1, &r), 0);
     CHECK_EQ_I(r.verdict, RADIUS_REJECT); CHECK_EQ_I(r.no_success, 1);
     /* without the keys: accepted, but no MPPE */
     f.no_keys = 1;
     m = radsrv_answer(&f, req, n, rep);
     f.no_keys = 0;
-    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, l.method, l.id, &r), 0);
+    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, l.method, l.id, 1, &r), 0);
     CHECK_EQ_I(r.verdict, RADIUS_ACCEPT); CHECK_EQ_I(r.keys.has_keys, 0);
-    /* without a Message-Authenticator the reply still counts (older servers) */
+    /* without a Message-Authenticator: dropped (BlastRADIUS), unless the
+     * owner allowed it for an old server */
     f.no_ma = 1;
     m = radsrv_answer(&f, req, n, rep);
     f.no_ma = 0;
-    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, l.method, l.id, &r), 0);
+    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, l.method, l.id, 1, &r), -1);
+    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, l.method, l.id, 0, &r), 0);
     CHECK_EQ_I(r.verdict, RADIUS_ACCEPT);
     /* the request as the server sees it: MS-CHAP2-Response is Ident,
      * Flags 0, the peer challenge, 8 zeros, the NT-Response */
@@ -318,7 +323,7 @@ static void test_methods(void)
     val[48] = 1;
     n = mk_req(req, &l, 8, ra, NULL);
     m = radsrv_answer(&f, req, n, rep);
-    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, l.method, l.id, &r), 0);
+    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, l.method, l.id, 1, &r), 0);
     CHECK_EQ_I(r.verdict, RADIUS_ACCEPT);
     CHECK_EQ_I(r.keys.has_keys, 1);
     {
@@ -331,7 +336,7 @@ static void test_methods(void)
     f.mode = RADSRV_CHALLENGE;
     m = radsrv_answer(&f, req, n, rep);
     f.mode = RADSRV_ANSWER;
-    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, l.method, l.id, &r), 0);
+    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, l.method, l.id, 1, &r), 0);
     CHECK_EQ_I(r.verdict, RADIUS_REJECT); CHECK_EQ_I(r.code, RADIUS_ACCESS_CHALLENGE);
 }
 
@@ -365,27 +370,29 @@ static void test_hostile(void)
 
     /* well formed, with and without a Message-Authenticator */
     m = seal_reply(rep, 2, req, (const uint8_t *)"\x12\x05" "hi\x00", 5, 1);
-    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, PPP_AUTH_PAP, 0, &r), 0);
+    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, PPP_AUTH_PAP, 0, 1, &r), 0);
     CHECK_EQ_I(r.verdict, RADIUS_ACCEPT);
     m = seal_reply(rep, 2, req, (const uint8_t *)"\x12\x05" "hi\x00", 5, 0);
-    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, PPP_AUTH_PAP, 0, &r), 0);
+    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, PPP_AUTH_PAP, 0, 1, &r), -1);   /* required by default */
+    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, PPP_AUTH_PAP, 0, 0, &r), 0);    /* an old server allowed */
+    CHECK_EQ_I(r.verdict, RADIUS_ACCEPT);
     /* attributes out of bounds, though the authenticator fits them */
     m = seal_reply(rep, 2, req, (const uint8_t *)"\x12\x09hi", 4, 1);     /* past the end */
-    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, PPP_AUTH_PAP, 0, &r), -1);
+    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, PPP_AUTH_PAP, 0, 1, &r), -1);
     m = seal_reply(rep, 2, req, (const uint8_t *)"\x12\x01hi", 4, 1);     /* shorter than its header */
-    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, PPP_AUTH_PAP, 0, &r), -1);
+    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, PPP_AUTH_PAP, 0, 1, &r), -1);
     m = seal_reply(rep, 2, req, (const uint8_t *)"\x12\x00", 2, 0);       /* zero: would loop */
-    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, PPP_AUTH_PAP, 0, &r), -1);
+    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, PPP_AUTH_PAP, 0, 1, &r), -1);
     m = seal_reply(rep, 2, req, (const uint8_t *)"\x12", 1, 0);           /* half a header */
-    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, PPP_AUTH_PAP, 0, &r), -1);
+    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, PPP_AUTH_PAP, 0, 1, &r), -1);
     /* two Message-Authenticators, or one of the wrong length */
     {
         uint8_t a[18]; memset(a, 0, sizeof a); a[0] = 80; a[1] = 18;
         m = seal_reply(rep, 2, req, a, 18, 1);
-        CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, PPP_AUTH_PAP, 0, &r), -1);
+        CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, PPP_AUTH_PAP, 0, 1, &r), -1);
         a[1] = 17;
         m = seal_reply(rep, 2, req, a, 17, 0);
-        CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, PPP_AUTH_PAP, 0, &r), -1);
+        CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, PPP_AUTH_PAP, 0, 1, &r), -1);
     }
     /* a Message-Authenticator that is wrong while the Response
      * Authenticator is right (the server's fault, or a forgery) */
@@ -396,12 +403,13 @@ static void test_hostile(void)
         memcpy(rep + 4, req + 4, 16);
         ppp_md5_init(&md); ppp_md5_update(&md, rep, m); ppp_md5_update(&md, SECRET, SL); ppp_md5_final(&md, rep + 4);
     }
-    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, PPP_AUTH_PAP, 0, &r), -1);
+    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, PPP_AUTH_PAP, 0, 1, &r), -1);
+    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, PPP_AUTH_PAP, 0, 0, &r), -1);   /* a bad one: always */
     /* codes that answer nothing */
     m = seal_reply(rep, 1, req, NULL, 0, 1);
-    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, PPP_AUTH_PAP, 0, &r), -1);
+    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, PPP_AUTH_PAP, 0, 1, &r), -1);
     m = seal_reply(rep, 4, req, NULL, 0, 1);
-    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, PPP_AUTH_PAP, 0, &r), -1);
+    CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, PPP_AUTH_PAP, 0, 1, &r), -1);
     /* a Microsoft attribute whose own lengths are wrong: walked no further,
      * never read out of bounds; an MS-CHAPv2 accept without a Success */
     {
@@ -409,7 +417,7 @@ static void test_hostile(void)
                                        26, 9, 0, 0, 1, 0x37, 16, 1, 0,
                                        26, 8, 0, 0, 1, 0x37, 17, 0 };
         m = seal_reply(rep, 2, req, bad, sizeof bad, 1);
-        CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, PPP_AUTH_MSCHAPV2, 1, &r), 0);
+        CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, PPP_AUTH_MSCHAPV2, 1, 1, &r), 0);
         CHECK_EQ_I(r.verdict, RADIUS_REJECT); CHECK_EQ_I(r.no_success, 1); CHECK_EQ_I(r.keys.has_keys, 0);
     }
     /* a Success with no hex in it */
@@ -418,11 +426,11 @@ static void test_hostile(void)
         a[0] = 26; a[1] = sizeof a; a[2] = 0; a[3] = 0; a[4] = 1; a[5] = 0x37; a[6] = 26; a[7] = 45;
         a[8] = 1; memcpy(a + 9, "S=", 2); memset(a + 11, 'G', 40);
         m = seal_reply(rep, 2, req, a, sizeof a, 1);
-        CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, PPP_AUTH_MSCHAPV2, 1, &r), 0);
+        CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, PPP_AUTH_MSCHAPV2, 1, 1, &r), 0);
         CHECK_EQ_I(r.verdict, RADIUS_REJECT);
         memset(a + 11, 'a', 40);
         m = seal_reply(rep, 2, req, a, sizeof a, 1);
-        CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, PPP_AUTH_MSCHAPV2, 1, &r), 0);
+        CHECK_EQ_I(radius_reply(rep, m, req, SECRET, SL, PPP_AUTH_MSCHAPV2, 1, 1, &r), 0);
         CHECK_EQ_I(r.verdict, RADIUS_ACCEPT);
     }
     /* random noise, and random damage to a good reply: never taken */
@@ -439,7 +447,7 @@ static void test_hostile(void)
             for (k = 0; k < 1 + (size_t)(rand() % 3); k++) z[rand() % m] ^= (uint8_t)(1 + rand() % 255);
             if (memcmp(z, rep, m) == 0) continue;
         }
-        if (radius_reply(z, zn, req, SECRET, SL, PPP_AUTH_MSCHAPV2, 1, &r) == 0) {
+        if (radius_reply(z, zn, req, SECRET, SL, PPP_AUTH_MSCHAPV2, 1, 1, &r) == 0) {
             CHECK(0);
             break;
         }
@@ -476,7 +484,7 @@ static void test_client(void)
     for (i = 0; i < 16; i++) ra[i] = (uint8_t)(i * 3);
     /* off: nothing can be asked */
     CHECK_EQ_I(radius_ask(&c, 0, &q, ra, now), -1);
-    CHECK_EQ_I(radius_set(&c, 0x7f000001u, f.port, SECRET, SL, 3000, 2), 0);
+    CHECK_EQ_I(radius_set(&c, 0x7f000001u, f.port, SECRET, SL, 3000, 2, 1), 0);
 
     /* answered */
     CHECK_EQ_I(radius_ask(&c, 1, &q, ra, now), 0);
@@ -572,15 +580,43 @@ static void test_client(void)
     /* the settings again as they are: a request in flight goes on; changed:
      * it ends as unanswered, at once */
     CHECK_EQ_I(radius_ask(&c, 1, &q, ra, now), 0);
-    CHECK_EQ_I(radius_set(&c, 0x7f000001u, f.port, SECRET, SL, 3000, 2), 0);
+    CHECK_EQ_I(radius_set(&c, 0x7f000001u, f.port, SECRET, SL, 3000, 2, 1), 0);
     CHECK_EQ_I(done_n, 7);
-    CHECK_EQ_I(radius_set(&c, 0x7f000001u, f.port, SECRET, SL, 2000, 2), 0);
+    CHECK_EQ_I(radius_set(&c, 0x7f000001u, f.port, SECRET, SL, 2000, 2, 1), 0);
     CHECK_EQ_I(done_n, 8); CHECK_EQ_I(done_r.verdict, RADIUS_NO_ANSWER);
     radsrv_poll(&f);
     CHECK_EQ_I(radius_ask(&c, 1, &q, ra, now), 0);
     radius_close(&c);
     CHECK_EQ_I(done_n, 9); CHECK_EQ_I(done_r.verdict, RADIUS_NO_ANSWER);
     CHECK_EQ_I(radius_ask(&c, 1, &q, ra, now), -1);
+
+    /* a server that answers without a Message-Authenticator: its answers
+     * are dropped, so the login runs out its tries (the local list then);
+     * taken only once the owner allows it for an old server */
+    {
+        uint32_t d0;
+        radsrv_poll(&f);                    /* (what the last test left) */
+        f.no_ma = 1;
+        CHECK_EQ_I(radius_set(&c, 0x7f000001u, f.port, SECRET, SL, 1000, 2, 1), 0);
+        d0 = c.dropped;
+        CHECK_EQ_I(radius_ask(&c, 1, &q, ra, now), 0);
+        radsrv_poll(&f);
+        radius_poll(&c, now += 10);
+        CHECK_EQ_I(done_n, 9); CHECK_EQ_I((int)(c.dropped - d0), 1);
+        radius_poll(&c, now += 1000);
+        radsrv_poll(&f);
+        radius_poll(&c, now += 10);
+        CHECK_EQ_I((int)(c.dropped - d0), 2);
+        radius_poll(&c, now += 1000);
+        CHECK_EQ_I(done_n, 10); CHECK_EQ_I(done_r.verdict, RADIUS_NO_ANSWER);
+        CHECK_EQ_I(radius_set(&c, 0x7f000001u, f.port, SECRET, SL, 1000, 2, 0), 0);
+        CHECK_EQ_I(radius_ask(&c, 1, &q, ra, now), 0);
+        radsrv_poll(&f);
+        radius_poll(&c, now += 10);
+        CHECK_EQ_I(done_n, 11); CHECK_EQ_I(done_r.verdict, RADIUS_ACCEPT);
+        f.no_ma = 0;
+        radius_close(&c);
+    }
     close(f.fd);
 }
 

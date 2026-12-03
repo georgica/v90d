@@ -667,13 +667,16 @@ static void test_radius_page(void)
     CHECK(has(html, "<input type=\"password\" name=\"radius_secret\" size=\"24\" maxlength=\"64\" autocomplete=\"new-password\">"));
     CHECK(has(html, "name=\"radius_timeout\" size=\"6\" maxlength=\"5\" value=\"3\">"));
     CHECK(has(html, "name=\"radius_tries\" size=\"6\" maxlength=\"5\" value=\"2\">"));
+    /* the BlastRADIUS defence: on unless turned off, and the page says to keep it */
+    CHECK(has(html, "<select name=\"radius_require_message_authenticator\"><option value=\"off\">Off: only for an old server that cannot send it</option><option value=\"on\" selected>"));
+    CHECK(has(html, "keep it on; turn it off only for an old server that cannot send it"));
     CHECK(has(html, "No secret is set"));
     CHECK(has(html, "goes to the RADIUS server first"));
     CHECK(has(html, "the user list on the Users page decides"));
     CHECK(!has(html, "name=\"user0\"") && !has(html, "name=\"admin_password\""));
     CHECK(has(html, "<input type=\"submit\" value=\"Save\">"));
     /* the untouched page posts back to the same config */
-    CHECK(submit(html, body, sizeof body) == 6);
+    CHECK(submit(html, body, sizeof body) == 7);
     CHECK_EQ_I(apply(&c, body, &out), SETTINGS_OK);
     CHECK(memcmp(&c, &out, sizeof c) == 0);
 
@@ -691,7 +694,7 @@ static void test_radius_page(void)
     CHECK(has(html, "<option value=\"on\" selected>"));
     CHECK(has(html, "value=\"192.168.1.10\">"));
     /* posted back untouched (an empty secret field): the secret is kept */
-    CHECK(submit(html, body, sizeof body) == 6);
+    CHECK(submit(html, body, sizeof body) == 7);
     { const char *q = strstr(body, "radius_secret="); CHECK(q && (q[14] == '&' || q[14] == 0)); }
     CHECK_EQ_I(apply(&c, body, &out), SETTINGS_OK);
     CHECK(memcmp(&c, &out, sizeof c) == 0);
@@ -722,6 +725,10 @@ static void test_radius_page(void)
     CHECK(has(err, "[radius] tries: 0 is out of range 1..5"));
     CHECK_EQ_I(apply(&c, "radius=maybe", &out), SETTINGS_INVALID);
     CHECK(has(err, "[radius] enabled: 'maybe' is not one of: on, off"));
+    CHECK_EQ_I(apply(&c, "radius_require_message_authenticator=off", &out), SETTINGS_OK);
+    CHECK_EQ_I(out.radius_require_ma, 0);
+    CHECK_EQ_I(apply(&c, "radius_require_message_authenticator=no", &out), SETTINGS_INVALID);
+    CHECK(has(err, "[radius] require_message_authenticator: 'no' is not one of: on, off"));
     {
         char b[200]; int k = snprintf(b, sizeof b, "radius_secret=");
         for (i = 0; i < CFG_SECRET_MAX + 1; i++) b[k++] = 'z';
@@ -776,7 +783,8 @@ static void test_radius_page(void)
     {
         char b[SETTINGS_BODY_MAX + 1]; int k;
         k = snprintf(b, sizeof b, "radius=off&radius_server=223.255.255.254&radius_port=65535"
-                                  "&radius_timeout=10&radius_tries=5&radius_secret=");
+                                  "&radius_timeout=10&radius_tries=5&radius_require_message_authenticator=off"
+                                  "&radius_secret=");
         for (i = 0; i < CFG_SECRET_MAX; i++) k += snprintf(b + k, sizeof b - (size_t)k, "%%22");
         CHECK(k <= SETTINGS_BODY_MAX);
         CHECK_EQ_I(apply(&c, b, &out), SETTINGS_OK);

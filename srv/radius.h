@@ -16,7 +16,9 @@
  * telephone port), NAS-Port-Type Async, Service-Type Framed-User,
  * Framed-Protocol PPP and, when known, Called-Station-Id (the number
  * dialled). A reply counts only when its identifier, length, attributes,
- * Response Authenticator and (if it has one) Message-Authenticator are all
+ * Message-Authenticator (checked first; one is required unless the owner
+ * turned that off for an old server: BlastRADIUS, CVE-2024-3596),
+ * Response Authenticator and code are all
  * right; anything else is dropped as if it never came, and a reply that
  * never comes is sent again until the tries run out.
  *
@@ -77,12 +79,13 @@ size_t radius_build(uint8_t *out, size_t cap, uint8_t ident, const uint8_t ra[16
  * Authenticator) of a login by method (PPP_AUTH_*) whose CHAP Identifier
  * was chap_id: 0 and *r filled, or -1 when it is to be dropped (too short,
  * a length or an attribute out of bounds, another identifier, a code that
- * is no answer, a wrong Response Authenticator or Message-Authenticator).
+ * is no answer, a wrong Response Authenticator or Message-Authenticator,
+ * or none of the latter with require_ma: the BlastRADIUS defence).
  * An Access-Challenge counts as a reject: we have no way to put it to the
  * caller (RFC 2865 4.4). */
 int radius_reply(const uint8_t *pkt, size_t n, const uint8_t *req,
                  const uint8_t *secret, size_t sl, unsigned method, uint8_t chap_id,
-                 radius_result_t *r);
+                 int require_ma, radius_result_t *r);
 
 /* HMAC-MD5 (RFC 2104), for the Message-Authenticator */
 void radius_hmac_md5(const uint8_t *key, size_t kl, const uint8_t *d, size_t n, uint8_t out[16]);
@@ -124,6 +127,7 @@ typedef struct {
     uint32_t addr; uint16_t port;
     uint8_t  secret[RADIUS_SECRET_MAX]; size_t slen;
     uint32_t timeout_ms; int tries;
+    int      require_ma;         /* a reply without a Message-Authenticator is dropped */
     uint8_t  next_id;
     radius_slot_t slot[RADIUS_SLOTS];
     radius_done_fn done; void *ctx;
@@ -137,9 +141,11 @@ void radius_init(radius_t *r, radius_done_fn done, void *ctx);
  * answer and how many times a request is sent. A socket connected to the
  * server is opened, so that only its datagrams are read. Requests in flight
  * end at once as unanswered. 0, or -1 with errno when no socket could be
- * had (the client is then off: every radius_ask fails). */
+ * had (the client is then off: every radius_ask fails). require_ma: drop
+ * a reply that has no Message-Authenticator (keep it on; off only for an
+ * old server that cannot send one). */
 int  radius_set(radius_t *r, uint32_t addr, uint16_t port, const uint8_t *secret, size_t sl,
-                uint32_t timeout_ms, int tries);
+                uint32_t timeout_ms, int tries, int require_ma);
 /* Off: the socket closed, requests in flight end as unanswered. */
 void radius_close(radius_t *r);
 /* Send the login of q for owner (a port: its request in flight, if any, is

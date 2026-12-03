@@ -23,7 +23,7 @@ enum {
     K_PPP_PEER2, K_ARCHIVE, K_COMPRESSION, K_ENCRYPTION, K_ENCRYPTION2, K_UPDATE_CHECK, K_DNS_RELAY, K_IPV6,
     K_SVC_NETSTALGIA, K_SVC_MENU, K_SVC, K_SVC_WTV,
     K_DO_RAW, K_DO_RFC2217,         /* [dialout] */
-    K_RAD_ON, K_RAD_SERVER, K_RAD_PORT, K_RAD_SECRET, K_RAD_TIMEOUT, K_RAD_TRIES,   /* [radius] */
+    K_RAD_ON, K_RAD_SERVER, K_RAD_PORT, K_RAD_SECRET, K_RAD_TIMEOUT, K_RAD_TRIES, K_RAD_REQMA,   /* [radius] */
     /* port 2: the keys of [modem] and [line] again, in the same order */
     K2_MODS, K2_MAXDOWN, K2_MAXUP, K2_TXLEVEL, K2_V42, K2_V42BIS, K2_V92, K2_X2, K2_K56, K2_RINGS, K2_LAW,
     K2_NUMBER, K2_TONES, K2_BUSY, K2_DROP, K2_SESSION, K2_IDLE, K2_SERVICE, K2_DCNOW, K2_DCLAN, K2_DCUPNP, K2_DCIWANGO, K2_SATMATCH,
@@ -47,7 +47,7 @@ static const struct { int sec; const char *name; } keydefs[K_COUNT] = {
     { S_SERVICES, "netstalgia" }, { S_SERVICES, "menu" }, { S_SERVICES, "service" }, { S_SERVICES, "webtv_server" },
     { S_DIALOUT, "raw_port" }, { S_DIALOUT, "rfc2217_port" },
     { S_RADIUS, "enabled" }, { S_RADIUS, "server" }, { S_RADIUS, "port" }, { S_RADIUS, "secret" },
-    { S_RADIUS, "timeout" }, { S_RADIUS, "tries" },
+    { S_RADIUS, "timeout" }, { S_RADIUS, "tries" }, { S_RADIUS, "require_message_authenticator" },
     { S_MODEM2, "modulations" }, { S_MODEM2, "max_downstream" }, { S_MODEM2, "max_upstream" },
     { S_MODEM2, "tx_level" }, { S_MODEM2, "v42" }, { S_MODEM2, "v42bis" }, { S_MODEM2, "v92" }, { S_MODEM2, "x2" }, { S_MODEM2, "k56" },
     { S_MODEM2, "rings" }, { S_MODEM2, "law" },
@@ -149,6 +149,7 @@ void cfg_default(cfg_t *c)
     c->radius_port   = CFG_RADIUS_PORT;
     c->radius_timeout = 3;
     c->radius_tries  = 2;
+    c->radius_require_ma = 1;          /* BlastRADIUS: only an old server needs it off */
     port_take(&c->port2, c);            /* the same modem and line settings */
     c->port2.ppp_peer = 0x0A404003u;    /* 10.64.64.3 */
 }
@@ -509,6 +510,7 @@ static int validate(const cfg_t *c, char *msg, int *k1, int *k2)
         return kerr(msg, K_RAD_SECRET, "longer than %d octets", CFG_SECRET_MAX);
     *k1 = K_RAD_TIMEOUT; if (rng(msg, K_RAD_TIMEOUT, c->radius_timeout, 1, 10)) return -1;
     *k1 = K_RAD_TRIES;   if (rng(msg, K_RAD_TRIES, c->radius_tries, 1, 5)) return -1;
+    *k1 = K_RAD_REQMA;   if (en(msg, K_RAD_REQMA, c->radius_require_ma, 2)) return -1;
     if (c->radius_on && !c->radius_addr) {
         *k1 = K_RAD_SERVER; *k2 = K_RAD_ON;
         return kerr(msg, K_RAD_SERVER, "needed with enabled = on");
@@ -920,6 +922,7 @@ static int set_value(cfg_t *c, pctx_t *px, int k, int mk, int line, const char *
     case K_RAD_PORT:  return set_int(&c->radius_port, mk, v, msg);
     case K_RAD_TIMEOUT: return set_int(&c->radius_timeout, mk, v, msg);
     case K_RAD_TRIES: return set_int(&c->radius_tries, mk, v, msg);
+    case K_RAD_REQMA: return set_enum(&c->radius_require_ma, mk, v, n_onoff, 2, l_onoff, msg);
     case K_LEVEL:     return set_enum(&c->log_level, mk, v, n_level, 4, l_level, msg);
     default:          return -1;
     }
@@ -1267,6 +1270,7 @@ int cfg_write(const cfg_t *c, int with_secrets, char *buf, size_t cap)
     sb_putc(&s, '\n');
     w_int(&s, K_RAD_TIMEOUT, c->radius_timeout);
     w_int(&s, K_RAD_TRIES, c->radius_tries);
+    w_str(&s, K_RAD_REQMA, nm(n_onoff, 2, c->radius_require_ma));
     return sb_end(&s);
 }
 

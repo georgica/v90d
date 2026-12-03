@@ -273,7 +273,7 @@ static int hex40(const uint8_t *s)
 
 int radius_reply(const uint8_t *pkt, size_t n, const uint8_t *req,
                  const uint8_t *secret, size_t sl, unsigned method, uint8_t chap_id,
-                 radius_result_t *r)
+                 int require_ma, radius_result_t *r)
 {
     uint8_t md[16];
     ppp_md5_t m;
@@ -286,9 +286,8 @@ int radius_reply(const uint8_t *pkt, size_t n, const uint8_t *req,
     /* octets past the Length are padding (RFC 2865 3); fewer is no packet */
     if (len < 20 || len > n || len > RADIUS_MAX) return -1;
     if (pkt[1] != req[1]) return -1;
-    code = pkt[0];
-    if (code != RADIUS_ACCESS_ACCEPT && code != RADIUS_ACCESS_REJECT && code != RADIUS_ACCESS_CHALLENGE)
-        return -1;
+    /* where the Message-Authenticator is: the attributes are only walked
+     * for their bounds here, nothing in them is read yet */
     for (at = 20; at < len; at += pkt[at + 1]) {
         if (len - at < 2 || pkt[at + 1] < 2 || pkt[at + 1] > len - at) return -1;
         if (pkt[at] == A_MESSAGE_AUTH) {
@@ -296,15 +295,11 @@ int radius_reply(const uint8_t *pkt, size_t n, const uint8_t *req,
             ma = at + 2;
         }
     }
-    /* Response Authenticator: MD5(Code, Identifier, Length, the Request
-     * Authenticator, the attributes, the secret) */
-    ppp_md5_init(&m);
-    ppp_md5_update(&m, pkt, 4);
-    ppp_md5_update(&m, req + 4, 16);
-    ppp_md5_update(&m, pkt + 20, len - 20);
-    ppp_md5_update(&m, secret, sl);
-    ppp_md5_final(&m, md);
-    if (!same(md, pkt + 4, 16)) return -1;
+    /* BlastRADIUS (CVE-2024-3596): the Response Authenticator is MD5 and can
+     * be forged by a man in the middle with a chosen-prefix collision; the
+     * HMAC-MD5 Message-Authenticator cannot. So it comes first, and a reply
+     * without one counts only where the owner allowed it (an old server). */
+    if (!ma && require_ma) return -1;
     if (ma) {
         /* RFC 3579 3.2: HMAC-MD5 of the reply with the Request
          * Authenticator in place and the attribute's value zero */
@@ -315,6 +310,18 @@ int radius_reply(const uint8_t *pkt, size_t n, const uint8_t *req,
         radius_hmac_md5(secret, sl, c, len, md);
         if (!same(md, pkt + ma, 16)) return -1;
     }
+    /* Response Authenticator: MD5(Code, Identifier, Length, the Request
+     * Authenticator, the attributes, the secret) */
+    ppp_md5_init(&m);
+    ppp_md5_update(&m, pkt, 4);
+    ppp_md5_update(&m, req + 4, 16);
+    ppp_md5_update(&m, pkt + 20, len - 20);
+    ppp_md5_update(&m, secret, sl);
+    ppp_md5_final(&m, md);
+    if (!same(md, pkt + 4, 16)) return -1;
+    code = pkt[0];
+    if (code != RADIUS_ACCESS_ACCEPT && code != RADIUS_ACCESS_REJECT && code != RADIUS_ACCESS_CHALLENGE)
+        return -1;
     r->code = code;
     r->verdict = RADIUS_REJECT;
     if (code != RADIUS_ACCESS_ACCEPT) return 0;
@@ -419,7 +426,7 @@ void radius_close(radius_t *r)
 }
 
 int radius_set(radius_t *r, uint32_t addr, uint16_t port, const uint8_t *secret, size_t sl,
-               uint32_t timeout_ms, int tries)
+               uint32_t timeout_ms, int tries, int require_ma)
 {
     struct sockaddr_in sa;
     int fd;
@@ -429,7 +436,8 @@ int radius_set(radius_t *r, uint32_t addr, uint16_t port, const uint8_t *secret,
     if (timeout_ms < 100) timeout_ms = 100;
     /* the same as before: nothing to do, and the logins in flight go on */
     if (r->fd >= 0 && r->addr == addr && r->port == port && r->slen == sl &&
-        same(r->secret, secret, sl) && r->timeout_ms == timeout_ms && r->tries == tries)
+        same(r->secret, secret, sl) && r->timeout_ms == timeout_ms && r->tries == tries &&
+        r->require_ma == (require_ma != 0))
         return 0;
     radius_close(r);
     fd = socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
@@ -449,6 +457,7 @@ int radius_set(radius_t *r, uint32_t addr, uint16_t port, const uint8_t *secret,
     r->addr = addr; r->port = port;
     memcpy(r->secret, secret, sl); r->slen = sl;
     r->timeout_ms = timeout_ms; r->tries = tries;
+    r->require_ma = require_ma != 0;
     return 0;
 }
 
@@ -509,7 +518,7 @@ void radius_poll(radius_t *r, uint32_t now_ms)
         if (n < 0) break;               /* nothing more (or an ICMP error: the retries see to it) */
         for (i = 0; i < RADIUS_SLOTS && !s; i++)
             if (r->slot[i].used && n >= 2 && r->slot[i].pkt[1] == buf[1]) s = &r->slot[i];
-        if (!s || radius_reply(buf, (size_t)n, s->pkt, r->secret, r->slen, s->method, s->chap_id, &res) < 0) {
+        if (!s || radius_reply(buf, (size_t)n, s->pkt, r->secret, r->slen, s->method, s->chap_id, r->require_ma, &res) < 0) {
             r->dropped++;
             continue;
         }

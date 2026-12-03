@@ -21,7 +21,7 @@ static struct {
 static const char *who(int port, char buf[12])
 {
     buf[0] = 0;
-    if (n_ports > 1) snprintf(buf, 12, "port %d: ", port + 1);
+    if (n_ports > 1) snprintf(buf, 12, "port %u: ", (unsigned)(port + 1) % 10u);
     return buf;
 }
 
@@ -140,7 +140,8 @@ void radsvc_apply(const cfg_t *c)
     int want = c->radius_on && c->radius_addr && c->radius_secret[0];
     int same = want == on && c->radius_addr == was.radius_addr && c->radius_port == was.radius_port
                && strcmp(c->radius_secret, was.radius_secret) == 0
-               && c->radius_timeout == was.radius_timeout && c->radius_tries == was.radius_tries;
+               && c->radius_timeout == was.radius_timeout && c->radius_tries == was.radius_tries
+               && c->radius_require_ma == was.radius_require_ma;
     init_once();
     if (!want) {
         if (on) logf_(CFG_LOG_INFO, "RADIUS off: the local list alone decides the logins");
@@ -150,13 +151,17 @@ void radsvc_apply(const cfg_t *c)
         return;
     }
     if (radius_set(&R, c->radius_addr, (uint16_t)c->radius_port, (const uint8_t *)c->radius_secret,
-                   strlen(c->radius_secret), (uint32_t)c->radius_timeout * 1000u, c->radius_tries) < 0) {
+                   strlen(c->radius_secret), (uint32_t)c->radius_timeout * 1000u, c->radius_tries,
+                   c->radius_require_ma) < 0) {
         logf_(CFG_LOG_WARN, "RADIUS: no socket for %s:%d (%s): the local list decides the logins",
               addr_str(c->radius_addr, a), c->radius_port, strerror(errno));
         on = 0;
         memset(&was, 0, sizeof was);
         return;
     }
+    if (!same && !c->radius_require_ma)
+        logf_(CFG_LOG_WARN, "RADIUS: answers without a Message-Authenticator are taken (require_message_authenticator"
+              " = off): a forged one can let a caller in (BlastRADIUS, CVE-2024-3596)");
     if (!same)
         logf_(CFG_LOG_INFO, "RADIUS: each login goes to %s:%d first (%d s, %d tries); a reject or no"
               " answer leaves it to the local list", addr_str(c->radius_addr, a), c->radius_port,

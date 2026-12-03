@@ -151,3 +151,7 @@ secret = ""
 # sent (1..5)
 timeout = 3
 tries = 2
+# on (default): a reply without a Message-Authenticator is dropped, the
+# defence against BlastRADIUS (CVE-2024-3596). Off only for an old server
+# that cannot send one.
+require_message_authenticator = on

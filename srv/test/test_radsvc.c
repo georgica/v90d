@@ -222,6 +222,30 @@ static void test_calls(void)
     CHECK_EQ_I(last_login(), ST_LOGIN_SILENT_LOCAL_OK);
     F.mode = RADSRV_ANSWER;
 
+    /* 4a. a server that answers without a Message-Authenticator: its
+     * accept for zed is dropped (BlastRADIUS), so zed, whom the list does
+     * not know, is refused after the tries ... */
+    F.no_ma = 1;
+    seen = F.seen;
+    ms = call(PPPC_AUTH_PAP, "zed", "elsewhere");
+    CHECK_EQ_I(ms, -1);
+    run_ms(2000);
+    CHECK_EQ_I(F.seen - seen, 2); CHECK_EQ_I(F.answered >= 2, 1);
+    CHECK(logged("(PAP): RADIUS did not answer, local list rejected\n"));
+    hang_up();
+    CHECK_EQ_I(last_login(), ST_LOGIN_SILENT_LOCAL_BAD);
+    /* ... and let in once the owner allows such a server */
+    c.radius_require_ma = 0;
+    radsvc_apply(&c);
+    CHECK(logged("answers without a Message-Authenticator are taken"));
+    ms = call(PPPC_AUTH_PAP, "zed", "elsewhere");
+    CHECK(ms > 0);
+    hang_up();
+    CHECK_EQ_I(last_login(), ST_LOGIN_RADIUS_OK);
+    c.radius_require_ma = 1;
+    radsvc_apply(&c);
+    F.no_ma = 0;
+
     /* 5. CHAP-MD5, accepted there (the port offers CHAP; this caller can
      * do nothing else) */
     c.auth = CFG_AUTH_CHAP;

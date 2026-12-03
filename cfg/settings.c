@@ -17,7 +17,7 @@ enum {
     F_DCNOW, F_DCLAN, F_DCUPNP, F_DCIWANGO, F_SATMATCH, F_UPDATE_CHECK, F_X2, F_K56,
     F_SVCNET, F_ADD, F_SVCMENU, F_DNSRELAY, F_IPV6, F_WTV, F_WTVADDR,
     F_DO_RAW, F_DO_RFC2217,         /* the dial-out modem (Modem (FXO)) */
-    F_RADON, F_RADSERVER, F_RADPORT, F_RADSECRET, F_RADTIMEOUT, F_RADTRIES,   /* the RADIUS page */
+    F_RADON, F_RADSERVER, F_RADPORT, F_RADSECRET, F_RADTIMEOUT, F_RADTRIES, F_RADREQMA,   /* the RADIUS page */
     F_COUNT,
     F_USER = 100, F_PASS = 200,     /* plus the row */
     F_SVC = 300                     /* plus 100 * the S_ column, plus the row */
@@ -44,6 +44,7 @@ static const struct { const char *name; const char *sec; } fields[F_COUNT] = {
     { "fxo_raw_port", "dialout" }, { "fxo_rfc2217_port", "dialout" },
     { "radius", "radius" }, { "radius_server", "radius" }, { "radius_port", "radius" },
     { "radius_secret", "radius" }, { "radius_timeout", "radius" }, { "radius_tries", "radius" },
+    { "radius_require_message_authenticator", "radius" },
 };
 
 static const char *const n_tones[] = { "us", "eu" };
@@ -83,6 +84,8 @@ static const char *const t_ipv6[] = { "Off: IPv4 only",
 static const char *const t_dnsrelay[] = { "Off: the callers ask the servers below themselves",
                                           "On: the box answers the callers' names, asking the servers below" };
 static const char *const t_radius[] = { "Off: the user list alone", "On: each login goes to the server first" };
+static const char *const t_reqma[] = { "Off: only for an old server that cannot send it",
+                                       "On (keep it on): an answer without one is dropped" };
 static const char *const t_svcmenu[] = { "Off: every call on the Internet service is PPP",
                                          "On: a terminal program gets the menu first" };
 
@@ -493,12 +496,16 @@ int settings_render_page(const cfg_t *c, int page, int saved, const char *error,
                                       : "No secret is set: one is needed to turn RADIUS on.");
     in_int(&b, "Timeout", F_RADTIMEOUT, c->radius_timeout, "seconds to wait for an answer, 1 to 10");
     in_int(&b, "Tries", F_RADTRIES, c->radius_tries, "times a login is sent, 1 to 5");
+    in_select(&b, "Require Message-Authenticator", F_RADREQMA, c->radius_require_ma, n_v92, t_reqma, 2);
     sb_puts(&b, "</table>\n<p>The order: each PPP login (PAP, CHAP, MS-CHAP) goes to the RADIUS server"
                 " first, and when it accepts, the caller is in. When it rejects the login, or does not"
                 " answer within the timeout times the tries, the user list on the Users page decides: a"
                 " user listed there can always log in. Encryption works as with the list: the server's"
                 " MS-CHAP answer brings the keys. The server must know this box as a client, by its"
-                " address and this secret. A WebTV box's own login is never sent.");
+                " address and this secret. A WebTV box's own login is never sent. Require"
+                " Message-Authenticator: keep it on; turn it off only for an old server that cannot send"
+                " it. It is what keeps a forged answer (BlastRADIUS, CVE-2024-3596) from letting a caller"
+                " in; with it off such an answer can.");
     if (c->auth == CFG_AUTH_NONE)
         sb_puts(&b, " Authentication on the Users page is none just now: nobody logs in, so the server"
                     " is not asked.");
@@ -686,7 +693,7 @@ static const char *key_of(const form_t *f, int fi)
     (void)f;
     /* the RADIUS page's fields carry the section in their names */
     if (fi == F_RADON) return "enabled";
-    if (fi > F_RADON && fi <= F_RADTRIES) return fields[fi].name + 7;
+    if (fi > F_RADON && fi <= F_RADREQMA) return fields[fi].name + 7;
     return fields[fi].name;
 }
 
@@ -909,6 +916,7 @@ static void set_field(form_t *f, int fi, const char *v, size_t len)
     case F_RADPORT: set_num(f, fi, &c->radius_port, v); break;
     case F_RADTIMEOUT: set_num(f, fi, &c->radius_timeout, v); break;
     case F_RADTRIES: set_num(f, fi, &c->radius_tries, v); break;
+    case F_RADREQMA: set_enum(f, fi, &c->radius_require_ma, v, n_v92, 2, "on, off"); break;
     case F_RADSECRET:
         if (len > CFG_SECRET_MAX)
             fail(f, "[radius] secret: longer than %d octets", CFG_SECRET_MAX);

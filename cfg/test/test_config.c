@@ -738,7 +738,7 @@ static void worst(cfg_t *c)
     memset(c->admin_password, 0xff, CFG_SECRET_MAX);
     c->radius_on = 1; c->radius_addr = IP(223, 255, 255, 254); c->radius_port = 65535;
     memset(c->radius_secret, 0xfe, CFG_SECRET_MAX);
-    c->radius_timeout = 10; c->radius_tries = 5;
+    c->radius_timeout = 10; c->radius_tries = 5; c->radius_require_ma = 0;
     c->n_services = CFG_MAX_SERVICES;
     for (i = 0; i < CFG_MAX_SERVICES; i++) {
         cfg_service_t *e = &c->services[i];
@@ -1264,6 +1264,7 @@ static void test_radius(void)
         { "[radius]\ntimeout = 0\n", 2, "[radius] timeout: 0 is out of range 1..10" },
         { "[radius]\ntimeout = 11\n", 2, "[radius] timeout: 11 is out of range 1..10" },
         { "[radius]\ntries = 6\n", 2, "[radius] tries: 6 is out of range 1..5" },
+        { "[radius]\nrequire_message_authenticator = 1\n", 2, "[radius] require_message_authenticator: '1' is not one of: on, off" },
         { "[radius]\nsecret = <redacted>\n", 2, "[radius] secret: secret is <redacted>" },
         { "[radius]\nsecret = a b\n", 2, "[radius] secret: unexpected text after the secret" },
         { "[radius]\nsecret = \"0123456789012345678901234567890123456789012345678901234567890123x\"\n", 2,
@@ -1281,7 +1282,13 @@ static void test_radius(void)
     CHECK_EQ_I(c.radius_on, 0); CHECK(c.radius_addr == 0); CHECK_EQ_I(c.radius_port, 1812);
     CHECK(c.radius_secret[0] == 0); CHECK_EQ_I(c.radius_timeout, 3); CHECK_EQ_I(c.radius_tries, 2);
     CHECK(cfg_write(&c, 1, text, sizeof text) > 0);
-    CHECK(strstr(text, "\n[radius]\nenabled = off\nserver = none\nport = 1812\nsecret = \"\"\ntimeout = 3\ntries = 2\n") != NULL);
+    CHECK(strstr(text, "\n[radius]\nenabled = off\nserver = none\nport = 1812\nsecret = \"\"\ntimeout = 3\ntries = 2\n"
+                       "require_message_authenticator = on\n") != NULL);
+    CHECK_EQ_I(c.radius_require_ma, 1);
+    CHECK_EQ_I(parse(&c, "[radius]\nrequire_message_authenticator = off\n"), CFG_OK);
+    CHECK_EQ_I(c.radius_require_ma, 0);
+    CHECK(cfg_write(&c, 1, text, sizeof text) > 0 && strstr(text, "\nrequire_message_authenticator = off\n") != NULL);
+    cfg_default(&c);
     /* an empty secret is no secret to hide */
     CHECK(cfg_write(&c, 0, text, sizeof text) > 0);
     CHECK(strstr(text, "\nsecret = \"\"\n") != NULL);
