@@ -135,11 +135,11 @@ static void test_page(void)
     CHECK_EQ_I((int)strlen(html), n);
     CHECK(strncmp(html, "<!DOCTYPE html>", 15) == 0);
     CHECK(has(html, "</html>\n"));
-    CHECK(has(html, "<title>Nestaliga settings</title>"));
-    CHECK(has(html, "<h1><i></i>Nestaliga<small>dial-up server</small></h1>"));
+    CHECK(has(html, "<title>V.9x-OS settings</title>"));
+    CHECK(has(html, "<h1>" PAGE_LOGO "V.9x-OS<small>Dial-up Access Server &middot; v90d</small></h1>"));
     CHECK(has(html, "<a href=\"/\">Status</a>"));
-    CHECK(has(html, "prefers-color-scheme:dark"));
-    CHECK(has(html, "<a href=\"/line\">Phone</a>") && !has(html, "href=\"/config\""));
+    CHECK(has(html, "<link rel=\"stylesheet\" href=\"/ui.css?v=" V90D_VERSION "\">"));
+    CHECK(has(html, "<a href=\"/line\">Phone Lines</a>") && !has(html, "href=\"/config\""));
     CHECK(has(html, "<small>1 to 10</small>"));
     CHECK(has(html, "<form method=\"post\" action=\"/settings\">"));
     CHECK(has(html, "<input type=\"submit\" value=\"Save\">"));
@@ -532,13 +532,13 @@ static void test_consoles_page(void)
     /* a saturn port alone brings the tab up too */
     c.port2.service = CFG_SERVICE_SATURN;
     CHECK(settings_render_page(&c, SETTINGS_LINE, 0, NULL, html, sizeof html) > 0);
-    CHECK(has(html, "<a href=\"/dreamcast\">Consoles</a>"));        /* the section leads to it first */
+    CHECK(settings_render_page(&c, SETTINGS_SERVICES, 0, NULL, html, sizeof html) > 0 && has(html, "<a href=\"/dreamcast\">Consoles</a>"));   /* beside the Services pages */
     base(&c);
     c.service = CFG_SERVICE_DREAMCAST; c.dc_lan = 1;
     c.port2.service = CFG_SERVICE_SATURN; c.port2.sat_match = 1;
     CHECK(settings_render_page(&c, SETTINGS_LINE, 0, NULL, html, sizeof html) > 0);
     CHECK(!has(html, "name=\"dreamcast_now\"")); CHECK(!has(html, "name=\"saturn_matchmaking\""));
-    CHECK(has(html, "<a href=\"/dreamcast\">Consoles</a>"));           /* the section leads to the page */
+    CHECK(settings_render_page(&c, SETTINGS_SERVICES, 0, NULL, html, sizeof html) > 0 && has(html, "<a href=\"/dreamcast\">Consoles</a>"));   /* beside the Services pages */
     /* the page itself: both sections, the Dreamcast switches and the Saturn one */
     CHECK(settings_render_page(&c, SETTINGS_CONSOLES, 0, NULL, html, sizeof html) > 0);
     CHECK(has(html, "<b>Consoles</b>")); CHECK(!has(html, "<a href=\"/dreamcast\">Consoles</a>"));
@@ -610,7 +610,8 @@ static void test_dialout_page(void)
     CHECK(strcmp(settings_page_path(SETTINGS_DIALOUT), "/dialout") == 0);
     CHECK(settings_render_page(&c, SETTINGS_MODEM, 0, NULL, html, sizeof html) > 0);
     CHECK(has(html, "<h2>Modem (FXS)</h2>"));
-    CHECK(has(html, ">Modem (FXS)</b>")); CHECK(has(html, "<a href=\"/dialout\">Modem (FXO)</a>"));
+    CHECK(has(html, ">Modem (FXS)</b>"));         /* the dial-out page sits with the phone lines */
+    CHECK(settings_render_page(&c, SETTINGS_LINE, 0, NULL, html, sizeof html) > 0 && has(html, "<a href=\"/dialout\">Modem (FXO)</a>"));
     CHECK(!has(html, "fxo_raw_port"));
     CHECK(settings_render_page(&c, SETTINGS_DIALOUT, 0, NULL, html, sizeof html) > 0);
     CHECK(has(html, "<h2>Modem (FXO)</h2>")); CHECK(has(html, ">Modem (FXO)</b>"));
@@ -642,6 +643,155 @@ static void test_dialout_page(void)
     settings_set_fxo(0);                                        /* back for the other tests */
 }
 
+/* the RADIUS page (/radius, under Users), and the Users page's line about it */
+static void test_radius_page(void)
+{
+    static char ref[SETTINGS_HTML_MAX];
+    cfg_t c, out;
+    int n, i;
+
+    base(&c);
+    CHECK_EQ_I(settings_page_of("/radius", 7), SETTINGS_RADIUS);
+    CHECK(strcmp(settings_page_path(SETTINGS_RADIUS), "/radius") == 0);
+    n = settings_render_page(&c, SETTINGS_RADIUS, 0, NULL, html, sizeof html);
+    CHECK(n > 0 && n == (int)strlen(html));
+    CHECK(has(html, "<title>" PAGE_NAME " RADIUS</title>"));
+    CHECK(has(html, "<h2>RADIUS</h2>"));
+    CHECK(has(html, "<form method=\"post\" action=\"/radius\">"));
+    /* in the Users section: its tab is on, its menu has both pages */
+    CHECK(has(html, "<a class=\"on\" href=\"/users\">Users</a>"));
+    CHECK(has(html, "<nav><a href=\"/users\">Users</a><b>RADIUS</b></nav>"));
+    CHECK(has(html, "<select name=\"radius\"><option value=\"off\" selected>"));
+    CHECK(has(html, "name=\"radius_server\" size=\"16\" maxlength=\"15\" value=\"\">"));
+    CHECK(has(html, "name=\"radius_port\" size=\"6\" maxlength=\"5\" value=\"1812\">"));
+    CHECK(has(html, "<input type=\"password\" name=\"radius_secret\" size=\"24\" maxlength=\"64\" autocomplete=\"new-password\">"));
+    CHECK(has(html, "name=\"radius_timeout\" size=\"6\" maxlength=\"5\" value=\"3\">"));
+    CHECK(has(html, "name=\"radius_tries\" size=\"6\" maxlength=\"5\" value=\"2\">"));
+    /* the BlastRADIUS defence: on unless turned off, and the page says to keep it */
+    CHECK(has(html, "<select name=\"radius_require_message_authenticator\"><option value=\"off\">Off: only for an old server that cannot send it</option><option value=\"on\" selected>"));
+    CHECK(has(html, "keep it on; turn it off only for an old server that cannot send it"));
+    CHECK(has(html, "No secret is set"));
+    CHECK(has(html, "goes to the RADIUS server first"));
+    CHECK(has(html, "the user list on the Users page decides"));
+    CHECK(!has(html, "name=\"user0\"") && !has(html, "name=\"admin_password\""));
+    CHECK(has(html, "<input type=\"submit\" value=\"Save\">"));
+    /* the untouched page posts back to the same config */
+    CHECK(submit(html, body, sizeof body) == 7);
+    CHECK_EQ_I(apply(&c, body, &out), SETTINGS_OK);
+    CHECK(memcmp(&c, &out, sizeof c) == 0);
+
+    /* turned on: address, port, secret, timeout and tries */
+    CHECK_EQ_I(apply(&c, "radius=on&radius_server=192.168.1.10&radius_port=1645&radius_secret=t%26p+s"
+                         "&radius_timeout=5&radius_tries=3", &out), SETTINGS_OK);
+    CHECK_EQ_I(out.radius_on, 1); CHECK(out.radius_addr == 0xC0A8010Au); CHECK_EQ_I(out.radius_port, 1645);
+    CHECK(strcmp(out.radius_secret, "t&p s") == 0);
+    CHECK_EQ_I(out.radius_timeout, 5); CHECK_EQ_I(out.radius_tries, 3);
+    c = out;
+    /* the secret is never shown back; the page says one is set */
+    n = settings_render_page(&c, SETTINGS_RADIUS, 0, NULL, html, sizeof html);
+    CHECK(n > 0 && !has(html, "t&amp;p") && !has(html, "t&p"));
+    CHECK(has(html, "A secret is set. Empty: keep it."));
+    CHECK(has(html, "<option value=\"on\" selected>"));
+    CHECK(has(html, "value=\"192.168.1.10\">"));
+    /* posted back untouched (an empty secret field): the secret is kept */
+    CHECK(submit(html, body, sizeof body) == 7);
+    { const char *q = strstr(body, "radius_secret="); CHECK(q && (q[14] == '&' || q[14] == 0)); }
+    CHECK_EQ_I(apply(&c, body, &out), SETTINGS_OK);
+    CHECK(memcmp(&c, &out, sizeof c) == 0);
+    /* a new one replaces it */
+    CHECK_EQ_I(apply(&c, "radius_secret=other", &out), SETTINGS_OK);
+    CHECK(strcmp(out.radius_secret, "other") == 0);
+    /* off again: the server and secret stay for later */
+    CHECK_EQ_I(apply(&c, "radius=off", &out), SETTINGS_OK);
+    CHECK_EQ_I(out.radius_on, 0); CHECK(out.radius_addr == 0xC0A8010Au); CHECK(strcmp(out.radius_secret, "t&p s") == 0);
+
+    /* what is refused, and why, named as the config file names it */
+    base(&c);
+    CHECK_EQ_I(apply(&c, "radius=on", &out), SETTINGS_INVALID);
+    CHECK(has(err, "[radius] server: needed with enabled = on"));
+    CHECK_EQ_I(apply(&c, "radius=on&radius_server=10.0.0.5", &out), SETTINGS_INVALID);
+    CHECK(has(err, "[radius] secret: needed with enabled = on"));
+    CHECK_EQ_I(apply(&c, "radius_server=10.0.0", &out), SETTINGS_INVALID);
+    CHECK(has(err, "[radius] server: '10.0.0' is not an IPv4 address"));
+    CHECK_EQ_I(apply(&c, "radius_server=127.0.0.1", &out), SETTINGS_INVALID);
+    CHECK(has(err, "[radius] server: 127.0.0.1 is not a usable host address"));
+    CHECK_EQ_I(apply(&c, "radius_port=0", &out), SETTINGS_INVALID);
+    CHECK(has(err, "[radius] port: 0 is out of range 1..65535"));
+    CHECK_EQ_I(apply(&c, "radius_port=x", &out), SETTINGS_INVALID);
+    CHECK(has(err, "[radius] port: 'x' is not a number"));
+    CHECK_EQ_I(apply(&c, "radius_timeout=11", &out), SETTINGS_INVALID);
+    CHECK(has(err, "[radius] timeout: 11 is out of range 1..10"));
+    CHECK_EQ_I(apply(&c, "radius_tries=0", &out), SETTINGS_INVALID);
+    CHECK(has(err, "[radius] tries: 0 is out of range 1..5"));
+    CHECK_EQ_I(apply(&c, "radius=maybe", &out), SETTINGS_INVALID);
+    CHECK(has(err, "[radius] enabled: 'maybe' is not one of: on, off"));
+    CHECK_EQ_I(apply(&c, "radius_require_message_authenticator=off", &out), SETTINGS_OK);
+    CHECK_EQ_I(out.radius_require_ma, 0);
+    CHECK_EQ_I(apply(&c, "radius_require_message_authenticator=no", &out), SETTINGS_INVALID);
+    CHECK(has(err, "[radius] require_message_authenticator: 'no' is not one of: on, off"));
+    {
+        char b[200]; int k = snprintf(b, sizeof b, "radius_secret=");
+        for (i = 0; i < CFG_SECRET_MAX + 1; i++) b[k++] = 'z';
+        b[k] = 0;
+        CHECK_EQ_I(apply(&c, b, &out), SETTINGS_INVALID);
+        CHECK(has(err, "[radius] secret: longer than 64 octets"));
+    }
+    /* the error page shows what was posted, the secret never */
+    CHECK_EQ_I(apply(&c, "radius=on&radius_secret=hush", &out), SETTINGS_INVALID);
+    CHECK(settings_render_page(&out, SETTINGS_RADIUS, 0, err, html, sizeof html) > 0);
+    CHECK(!has(html, "hush"));
+    /* with RADIUS on, a login with no user of ours may stand */
+    c.n_users = 0;
+    CHECK_EQ_I(apply(&c, "radius=on&radius_server=10.0.0.5&radius_secret=k", &out), SETTINGS_OK);
+
+    /* the Users page says whether RADIUS is on, and leads there */
+    base(&c);
+    CHECK(settings_render_page(&c, SETTINGS_USERS, 0, NULL, html, sizeof html) > 0);
+    CHECK(has(html, "<p>RADIUS: off. Only this list decides. <a href=\"/radius\">RADIUS settings</a></p>"));
+    CHECK(has(html, "<nav><b>Users</b><a href=\"/radius\">RADIUS</a></nav>"));
+    c.radius_on = 1; c.radius_addr = 0x0A000005u; strcpy(c.radius_secret, "k");
+    CHECK(settings_render_page(&c, SETTINGS_USERS, 0, NULL, html, sizeof html) > 0);
+    CHECK(has(html, "<p>RADIUS: on, server 10.0.0.5. Each login is put to it first;"));
+    CHECK(!has(html, "name=\"radius_secret\""));
+    /* the Users page's post leaves RADIUS alone */
+    CHECK(submit(html, body, sizeof body) > 0);
+    CHECK_EQ_I(apply(&c, body, &out), SETTINGS_OK);
+    CHECK(memcmp(&c, &out, sizeof c) == 0);
+    /* auth none: the page says the server is not asked */
+    c.auth = CFG_AUTH_NONE;
+    CHECK(settings_render_page(&c, SETTINGS_RADIUS, 0, NULL, html, sizeof html) > 0);
+    CHECK(has(html, "Authentication on the Users page is none just now"));
+    /* not on the page of all settings, which stays in bounds */
+    CHECK(settings_render_html(&c, 0, NULL, html, sizeof html) > 0);
+    CHECK(!has(html, "name=\"radius_server\""));
+
+    /* the largest page and post: in bounds */
+    {
+        cfg_t w; char msg[SETTINGS_MSG_MAX];
+        worst(&w);
+        w.radius_on = 1; w.radius_addr = 0xDFFFFFFEu; w.radius_port = 65535;
+        w.radius_timeout = 10; w.radius_tries = 5; memset(w.radius_secret, 's', CFG_SECRET_MAX);
+        memset(msg, '"', sizeof msg - 1); msg[sizeof msg - 1] = '\0';
+        n = settings_render_page(&w, SETTINGS_RADIUS, 1, msg, ref, sizeof ref);
+        CHECK(n > 0 && n < SETTINGS_HTML_MAX);
+        printf("  worst-case RADIUS page %d of %d bytes\n", n, SETTINGS_HTML_MAX);
+        n = settings_render_page(&w, SETTINGS_USERS, 1, msg, ref, sizeof ref);
+        CHECK(n > 0 && n < SETTINGS_HTML_MAX);
+        n = settings_render_html(&w, 1, msg, ref, sizeof ref);
+        CHECK(n > 0 && n < SETTINGS_HTML_MAX);
+    }
+    {
+        char b[SETTINGS_BODY_MAX + 1]; int k;
+        k = snprintf(b, sizeof b, "radius=off&radius_server=223.255.255.254&radius_port=65535"
+                                  "&radius_timeout=10&radius_tries=5&radius_require_message_authenticator=off"
+                                  "&radius_secret=");
+        for (i = 0; i < CFG_SECRET_MAX; i++) k += snprintf(b + k, sizeof b - (size_t)k, "%%22");
+        CHECK(k <= SETTINGS_BODY_MAX);
+        CHECK_EQ_I(apply(&c, b, &out), SETTINGS_OK);
+        CHECK_EQ_I(strspn(out.radius_secret, "\""), CFG_SECRET_MAX);
+    }
+}
+
 static void test_port2(void)
 {
     cfg_t c, out;
@@ -669,7 +819,7 @@ static void test_port2(void)
     CHECK(has(html, "value=\"5559999\"")); CHECK(!has(html, "5551111"));
     CHECK(has(html, "name=\"rings\" size=\"6\" maxlength=\"5\" value=\"3\""));
     CHECK(has(html, "<option value=\"eu\" selected>"));
-    CHECK(has(html, "<b>Line</b>"));
+    CHECK(has(html, "<b>Line Settings</b>"));
     CHECK(!has(html, "name=\"mod_v90\"")); CHECK(!has(html, "name=\"user0\""));
     CHECK(settings_render_page(&c, SETTINGS_MODEM, 0, NULL, html, sizeof html) > 0);
     CHECK(has(html, "<p class=\"sw\"><b>Port 1</b> <a href=\"/modem2\">Port 2</a></p>"));
@@ -681,7 +831,7 @@ static void test_port2(void)
     CHECK(has(html, "name=\"mod_v34\" value=\"1\" checked>"));
     CHECK(has(html, "name=\"max_downstream\" size=\"6\" maxlength=\"5\" value=\"28800\""));
     CHECK(has(html, "<option value=\"on\" selected>On: offer"));
-    CHECK(has(html, "<b>Modem</b>"));
+    CHECK(has(html, "<b>Modem Settings</b>"));
     /* V.92 per port: the same field name, the hidden port=2 says whose it is */
     CHECK_EQ_I(apply(&c, "port=2&v92=off", &out), SETTINGS_OK);
     CHECK_EQ_I(out.port2.v92, 0); CHECK_EQ_I(out.v92, 1);
@@ -745,9 +895,9 @@ static void test_port2(void)
 static void test_pages(void)
 {
     static const struct { int page; const char *path, *tab, *has, *hasnt[4]; } pg[] = {
-        { SETTINGS_LINE,    "/line",    "Line",    "name=\"number\"",
+        { SETTINGS_LINE,    "/line",    "Line Settings", "name=\"number\"",
           { "name=\"mod_v90\"", "name=\"user0\"", "name=\"address\"", "name=\"admin_password\"" } },
-        { SETTINGS_MODEM,   "/modem",   "Modem",   "name=\"mod_v90\"",
+        { SETTINGS_MODEM,   "/modem",   "Modem Settings", "name=\"mod_v90\"",
           { "name=\"number\"", "name=\"user0\"", "name=\"address\"", "name=\"admin_password\"" } },
         { SETTINGS_USERS,   "/users",   "Users",   "name=\"add\" value=\"Add\"",
           { "name=\"number\"", "name=\"mod_v90\"", "name=\"address\"", "name=\"admin_password\"" } },
@@ -770,7 +920,7 @@ static void test_pages(void)
         CHECK(has(html, want));
         CHECK(has(html, pg[i].has));
         for (k = 0; k < 4; k++) CHECK(!has(html, pg[i].hasnt[k]));
-        CHECK(has(html, "<a href=\"/\">Status</a>") && has(html, "href=\"/logout\">Log out</a>"));
+        CHECK(has(html, "<a href=\"/\">Status</a>") && has(html, "href=\"/logout\">Logout</a>"));
         CHECK(!has(html, "href=\"/config\"") && !has(html, "href=\"/settings\""));
         CHECK(has(html, "<input type=\"submit\" value=\"Save\">"));
         /* the restart form is on the system page only */
@@ -1310,7 +1460,7 @@ static void test_services_page(void)
     CHECK(settings_render_html(&c, 0, NULL, html, sizeof html) > 0);
     CHECK(!has(html, "snum0") && has(html, "<a href=\"/bbs\">Services</a>"));
     CHECK(settings_render_page(&c, SETTINGS_SERVICES, 0, NULL, html, sizeof html) > 0);
-    CHECK(has(html, "<span class=\"dd\"><a href=\"/bbs\">BBS</a><b>Numbers</b></span>"));
+    CHECK(has(html, "<aside><p>Services</p><nav><a href=\"/bbs\">BBS</a><b>Numbers</b></nav>"));
     settings_set_svc_rows(NULL);
     CHECK(settings_render_page(&c, SETTINGS_SERVICES, 0, NULL, html, sizeof html) > 0);
     /* Add on this page too: the numbers there are and one more row */
@@ -1461,6 +1611,7 @@ int main(void)
     test_port2();
     test_one_port();
     test_dialout_page();
+    test_radius_page();
     test_consoles_page();
     test_services_page();
     test_apply();

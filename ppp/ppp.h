@@ -31,7 +31,7 @@
  *     phase goes DEAD:   hang up, then ppp_lower_down(&ppp);
  *     carrier lost:      ppp_lower_down(&ppp);
  *
- * Callbacks (ip_rx, phase_cb, secret_cb, pap_cb) run inside
+ * Callbacks (ip_rx, phase_cb, secret_cb, pap_cb, check_cb) run inside
  * ppp_input_bytes / ppp_tick / ppp_lower_* / ppp_close. From a callback
  * only ppp_send_ip, ppp_output_bytes and ppp_get_status may be called. */
 #ifndef V90D_PPP_H
@@ -128,6 +128,50 @@ typedef struct {
     const char *secret;        /* plaintext; needed for CHAP */
 } ppp_user_t;
 
+/* A login checked elsewhere first (a RADIUS server, srv/radius.h), without
+ * holding up whoever feeds ppp_input_bytes. ppp_config_t.check_cb is shown
+ * each login once, as the peer sent it, and answers PPP_CHECK_PENDING (the
+ * verdict comes later through ppp_auth_done) or PPP_CHECK_LOCAL (check it
+ * against the user table here and now, as without check_cb). While a
+ * login is pending, the peer's repeats of it start nothing new: a CHAP
+ * Response is dropped, a PAP request only moves the identifier our answer
+ * will carry to its own. Nor does the authentication time run out: the
+ * owner must answer (srv/radius.c always does, within its tries). */
+#define PPP_LOGIN_VAL_MAX 128  /* longest PAP password sent to check_cb (RFC
+                                  2865 5.2); a longer one is checked here */
+typedef struct {
+    unsigned method;           /* PPP_AUTH_*, the one in force */
+    uint32_t serial;           /* names this login to ppp_auth_done */
+    uint8_t  id;               /* the Identifier of the peer's packet (CHAP's is
+                                  the challenge's, which the answer repeats) */
+    const uint8_t *user; size_t ulen;      /* the name as the peer sent it */
+    const uint8_t *value; size_t vlen;     /* PAP: the password; CHAP: the Value, 16
+                                              octets (CHAP-MD5) or 49 (MS-CHAP) */
+    const uint8_t *challenge; size_t clen; /* CHAP: our challenge, 8 octets for
+                                              MS-CHAP v1, 16 for the others; PAP: none */
+} ppp_login_t;
+#define PPP_CHECK_LOCAL   0
+#define PPP_CHECK_PENDING 1
+/* What the check that accepted a login gives for MS-CHAP's answer and keys */
+typedef struct {
+    uint8_t has_resp;          /* MS-CHAPv2: auth_resp holds the authenticator response */
+    uint8_t auth_resp[42];     /* "S=" and 40 hex digits (RFC 2759 section 5) */
+    uint8_t has_keys;          /* the MPPE keys below are given */
+    uint8_t send[16], recv[16];      /* MS-CHAPv2: the master start keys, ours to
+                                        send and to receive with (RFC 2548
+                                        MS-MPPE-Send-Key and -Recv-Key) */
+    uint8_t lm_key[8], nt_key[16];   /* MS-CHAP v1: the LAN Manager hash's first 8
+                                        octets and the NT hash's hash (RFC 2548
+                                        MS-CHAP-MPPE-Keys) */
+} ppp_login_keys_t;
+/* the verdicts of ppp_auth_done, and ppp_counters_t.auth_via */
+#define PPP_LOGIN_LOCAL     0  /* (auth_via) checked here alone */
+#define PPP_LOGIN_ACCEPT    1  /* accepted elsewhere: keys as given. For
+                                  MS-CHAPv2 without has_resp it counts as a
+                                  reject: the peer would refuse our Success */
+#define PPP_LOGIN_REJECT    2  /* refused there: the user table decides */
+#define PPP_LOGIN_NO_ANSWER 3  /* no answer from there: the user table decides */
+
 /* packet compression algorithms; ppp_config_t.comp is a mask of the ones
  * allowed. Where the peer offers both, Deflate is used. */
 #define PPP_COMP_NONE     0u
@@ -161,6 +205,9 @@ typedef struct {
      * checked against secret_cb / the user table. */
     int (*pap_cb)(void *ctx, const uint8_t *user, size_t ulen,
                   const uint8_t *pass, size_t plen);
+    /* Optional: check each login elsewhere first (see ppp_login_t). NULL:
+     * every login is checked here at once, as before. */
+    int (*check_cb)(void *ctx, const ppp_login_t *l);
 
     /* --- addresses (see PPP_IP4) --- */
     uint32_t our_ip;           /* announced in our IPCP request */
@@ -289,6 +336,10 @@ typedef struct {
     uint8_t  win98;            /* the caller's first LCP request was Windows 98's
                                   (MS-CHAP v1 offered first) */
     uint8_t  auth_why;         /* why the login failed: PPP_AUTH_WHY_* */
+    uint8_t  auth_via;         /* who decided the last login: PPP_LOGIN_LOCAL, or
+                                  check_cb's verdict (ACCEPT, or REJECT / NO_ANSWER
+                                  and then the user table) */
+    uint8_t  auth_result;      /* the last login: 0 none yet, 1 accepted, 2 refused */
     /* Van Jacobson header compression: slots agreed towards / from the peer
      * (0: not in use that way), and the TCP packets each way */
     uint8_t  vj_tx_slots, vj_rx_slots;
@@ -360,6 +411,13 @@ typedef struct ppp {
     uint8_t  mppe_send[16], mppe_recv[16];
     uint8_t  mppe_short_send[8], mppe_short_recv[8];   /* the 40/56-bit start keys */
     uint8_t  mppe_have;
+    /* a login with check_cb (ppp_login_t): its answer is awaited */
+    uint8_t  login_wait;
+    uint8_t  login_id;         /* the identifier our answer will carry */
+    uint32_t login_serial;     /* of the login last handed to check_cb */
+    uint8_t  login_ulen, login_vlen;
+    uint8_t  login_user[PPP_NAME_MAX];
+    uint8_t  login_val[PPP_LOGIN_VAL_MAX];
 
     /* IPCP */
     uint8_t  w_addr, ipcp_closing, addr_naks;
@@ -490,6 +548,15 @@ unsigned ppp_link_mss(const ppp_t *p);
 /* Advance time by ms milliseconds (restart timers, keepalive, auth
  * timeout). Call it regularly, e.g. every 10..100 ms. */
 void ppp_tick(ppp_t *p, uint32_t ms);
+
+/* The verdict on the login handed to check_cb as serial (PPP_LOGIN_ACCEPT,
+ * _REJECT or _NO_ANSWER; k: what came with an accept, NULL for none). A
+ * reject or no answer has the user table decide, so a user of ours can
+ * always log in. Ignored unless that login is still waiting (the link went
+ * down, or a later login took its place). Not from inside a callback. */
+void ppp_auth_done(ppp_t *p, uint32_t serial, int verdict, const ppp_login_keys_t *k);
+/* the serial of the login waiting for ppp_auth_done, 0 = none */
+uint32_t ppp_auth_pending(const ppp_t *p);
 
 /* Mix caller-provided randomness into the nonce generator. */
 void ppp_add_entropy(ppp_t *p, const uint8_t *data, size_t n);

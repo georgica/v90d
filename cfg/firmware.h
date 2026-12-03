@@ -14,7 +14,7 @@
 #define V90D_CFG_FIRMWARE_H
 #include <stddef.h>
 
-#define FIRMWARE_HTML_MAX  16384  /* neither page ever needs more */
+#define FIRMWARE_HTML_MAX  20480  /* neither page ever needs more (<= HTTPD_BODY_MAX) */
 #define FIRMWARE_TEXT_MAX  1024   /* `where` and `state` are read up to here */
 
 /* The page at /firmware. version: what this build calls itself.

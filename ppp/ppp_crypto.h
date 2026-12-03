@@ -83,6 +83,10 @@ void ppp_lm_password_hash(const uint8_t *pass, size_t plen, uint8_t out[16]);
  * (128-bit) from the NT hash's hash and the challenge */
 void ppp_mschap1_mppe_start(const uint8_t *pass, size_t plen, const uint8_t chal[8],
                             size_t keylen, uint8_t start[16]);
+/* The 128-bit one from the NT hash's hash itself, which is what a RADIUS
+ * server hands back for an MS-CHAP v1 login (the NT-Key of RFC 2548's
+ * MS-CHAP-MPPE-Keys, as FreeRADIUS and pppd's radius plugin read it) */
+void ppp_mschap1_mppe_start_hh(const uint8_t hh[16], const uint8_t chal[8], uint8_t start[16]);
 
 /* ---- MPPE key derivation (RFC 3079), server side ---- */
 

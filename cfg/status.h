@@ -138,8 +138,17 @@ typedef struct {
                                = not known; the renderers stop at NUL or at
                                21 octets */
     int      tel_result;    /* ST_TEL_* */
+    int      login;         /* how its PPP login went: ST_LOGIN_* */
     st_neg_t neg;
 } st_call_t;
+
+/* How a call's PPP login went, and who decided ([radius], srv/radius.h):
+ * the local user list alone, or the RADIUS server first and the list after
+ * a reject or no answer. status_login_text() says it in words. */
+enum { ST_LOGIN_NONE = 0, ST_LOGIN_LOCAL_OK, ST_LOGIN_LOCAL_BAD, ST_LOGIN_RADIUS_OK,
+       ST_LOGIN_REJECT_LOCAL_OK, ST_LOGIN_REJECT_LOCAL_BAD,
+       ST_LOGIN_SILENT_LOCAL_OK, ST_LOGIN_SILENT_LOCAL_BAD, ST_LOGIN_COUNT };
+const char *status_login_text(int login);
 
 /* IPv4 addresses in host byte order, 0 = none. */
 typedef struct {
@@ -194,6 +203,13 @@ int status_render_html(const status_t *s, char *buf, size_t cap);
  * links between the two views (/ and /port2), then everything else about
  * port `sel` (0 or 1). */
 int status_render_ports(const status_t *const ports[2], int sel, char *buf, size_t cap);
+/* What every page shows down its left side, the lamps and the lines at a
+ * glance (page.h, page_side): from these lines, until called again;
+ * port2 NULL on a box with one port, port1 NULL to show none. */
+void status_side(const status_t *port1, const status_t *port2);
+/* the model the header and the lamps name ("HT802"), NULL = none; kept as
+ * a pointer */
+void status_model(const char *model);
 /* The page of the last calls: the newest STATUS_HISTORY finished calls of
  * both ports in one table, newest first (by the time they began; port 1
  * first when two began in the same second), each with the port it came in

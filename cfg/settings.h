@@ -39,6 +39,12 @@
  *   snum0 .. snum15   the owner's service numbers, empty = row not used
  *   shost0 .. shost15, sport0 .. sport15, smode0 .. smode15 (raw | telnet),
  *   sname0 .. sname15 the rest of each: see [services] in config.h
+ *   radius            on | off ([radius] enabled)
+ *   radius_server     the server's IPv4 address, empty = none
+ *   radius_port       1..65535
+ *   radius_secret     the shared secret, empty = keep the one there is
+ *   radius_timeout    1..10 seconds
+ *   radius_tries      1..5
  *
  * The service rows: when any s field is posted, the table is made anew
  * from the rows, a row that is not posted keeping what it had and a row
@@ -51,7 +57,8 @@
  * not in the form (addresses, MRU, the status port ...) is taken over from
  * the current configuration unchanged.
  *
- * Passwords are never written into the page. For the users this means:
+ * Passwords are never written into the page (nor is the RADIUS secret: its
+ * field empty keeps it). For the users this means:
  *
  *   - a row whose name is one of the current users and whose password
  *     field is empty keeps that user's password;
@@ -112,7 +119,10 @@ enum { SETTINGS_ALL, SETTINGS_LINE, SETTINGS_MODEM, SETTINGS_USERS, SETTINGS_NET
        /* the dial-out modem's page (/dialout, Modem (FXO) under Phone): only
         * on a box with an FXO line (settings_set_fxo). Not on the page of all
         * settings, which has no room left for it. */
-       SETTINGS_DIALOUT, SETTINGS_PAGES };
+       SETTINGS_DIALOUT,
+       /* the RADIUS page (/radius, under Users): the server the PPP logins
+        * go to first. Not on the page of all settings either. */
+       SETTINGS_RADIUS, SETTINGS_PAGES };
 int settings_render_page(const cfg_t *c, int page, int saved, const char *error, char *buf, size_t cap);
 /* The same with add: one more empty row on the Users and Numbers pages (the
  * Add button: the page saved, then shown again with a row to fill in). Those

@@ -283,6 +283,24 @@ RFC 2759 / 3078 / 3079 (MS-CHAPv2 and MPPE):
     Windows 98 does). The RFC's printed 128-bit InitialSessionKey has a
     typo ("ac ca" for "ac c1"; its own next line has c1). Vectors of RFC
     2433 Appendix B and RFC 3079 2.5 are in `test/test_crypto.c`.
+28c. A login checked elsewhere first (`check_cb`, since issue #36: the
+    daemon's RADIUS client). Each PAP request or CHAP Response is shown to
+    `check_cb` once, as the peer sent it (with our challenge for CHAP), and
+    may be left pending. The verdict comes through `ppp_auth_done`: an
+    accept (MS-CHAPv2 needs the server's authenticator response, else it
+    counts as a reject: the peer checks it; the MPPE keys come with it,
+    v1's as the LAN Manager key and the NT hash's hash, from which the
+    128-bit start key is made here with our challenge), or a reject or no
+    answer, after which the user table checks the same login, so a user of
+    ours always gets in. Meanwhile a repeated CHAP Response is dropped, a
+    repeated PAP request only moves the identifier of the answer to come,
+    no challenge is resent and no login timer runs (the owner answers
+    within its own tries). Verdicts carry a serial, numbered from a random
+    start each session; one for a login that is gone is ignored. What
+    cannot be sent whole stays here: a name over 63 octets, a PAP password
+    over 128, a CHAP Value of the wrong length, an MS-CHAP v1 answer
+    without the NT response. `ppp_counters_t.auth_via` and `auth_result`
+    say who decided.
 29. The MPPE keys (RFC 3079) come from the NT-Response and the hash of the
     NT-hash: the master key, then a send and a receive start key (the
     server's assignment). Each direction's first session key is

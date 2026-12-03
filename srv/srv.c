@@ -471,6 +471,40 @@ int srv_ip_up(const srv_t *s)
     return s->in_call && s->dce.state == DCE_ONLINE && s->ds.ip_up;
 }
 
+static int login_check(void *ctx, const ppp_login_t *l)
+{
+    srv_t *s = ctx;
+    return s->login_fn ? s->login_fn(s->login_ctx, s, l) : PPP_CHECK_LOCAL;
+}
+
+void srv_set_login_check(srv_t *s, srv_login_fn fn, void *ctx)
+{
+    s->login_fn = fn; s->login_ctx = ctx;
+}
+
+void srv_login_done(srv_t *s, uint32_t serial, int verdict, const ppp_login_keys_t *k)
+{
+    if (s->in_call) ppp_auth_done(&s->dce.ppp, serial, verdict, k);
+}
+
+uint32_t srv_login_pending(const srv_t *s)
+{
+    return s->in_call ? ppp_auth_pending(&s->dce.ppp) : 0;
+}
+
+int srv_login_how(const srv_t *s)
+{
+    const ppp_counters_t *k = &s->dce.ppp.cnt;
+    int ok = k->auth_result == 1;
+    if (!k->auth_result) return ST_LOGIN_NONE;
+    switch (k->auth_via) {
+    case PPP_LOGIN_ACCEPT:    return ST_LOGIN_RADIUS_OK;
+    case PPP_LOGIN_REJECT:    return ok ? ST_LOGIN_REJECT_LOCAL_OK : ST_LOGIN_REJECT_LOCAL_BAD;
+    case PPP_LOGIN_NO_ANSWER: return ok ? ST_LOGIN_SILENT_LOCAL_OK : ST_LOGIN_SILENT_LOCAL_BAD;
+    default:                  return ok ? ST_LOGIN_LOCAL_OK : ST_LOGIN_LOCAL_BAD;
+    }
+}
+
 int srv_send_ip(srv_t *s, const uint8_t *pkt, size_t len)
 {
     int r;
@@ -698,6 +732,9 @@ static void call_start(srv_t *s)
     d.ppp.seed = s->seed ^ s->clock;
     if (s->entropy_n) { d.ppp.entropy = s->entropy; d.ppp.entropy_n = s->entropy_n; }
     d.ppp.ctx = s; d.ppp.ip_rx = ip_from_caller;
+    /* the owner's check of each login first (RADIUS), but never of a WebTV
+     * box's built-in one, which any name and password pass */
+    if (!s->webtv) d.ppp.check_cb = login_check;
     d.ppp.trace = s->ppp_trace;
     if (for_link(c) || bbs || acts) d.raw_rx = raw_from_caller;
     d.raw_ec = bbs;
@@ -793,6 +830,7 @@ static void episode_end(srv_t *s)
     memcpy(h.dialed, s->tel.dialed, STATUS_DIALED_MAX); h.dialed[STATUS_DIALED_MAX] = 0;
     if (s->tel.answered_this) {
         if (s->neg_offered) neg_history(s, &h.neg);
+        if (s->neg_offered) h.login = srv_login_how(s);
         h.start_time = s->call_start;
         h.duration_s = s->call_s;
         h.modulation = mod_of(d->modulation);

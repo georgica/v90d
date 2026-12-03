@@ -7,7 +7,8 @@
  *
  *   # comment            a line whose first non-blank character is # or ;
  *   [section]            opens a section: network, ppp, modem, modem2, line,
- *                        line2, status, log, system, services, dialout
+ *                        line2, status, log, system, services, dialout,
+ *                        radius
  *   key = value          sets a key of the open section
  *
  * Blanks around section names, keys and values are ignored. There are no
@@ -147,6 +148,28 @@
  *   The modem's own settings (modulations and the rest) are the host's, by
  *   AT commands.
  *
+ *   [radius]
+ *   The PPP logins checked by a RADIUS server (RFC 2865; srv/radius.h)
+ *   before the user list: PAP, CHAP-MD5, MS-CHAP v1 and v2, MPPE keys from
+ *   the server. The server is asked first; when it accepts, the caller is
+ *   in. When it rejects, or does not answer within timeout x tries
+ *   seconds, the users of [ppp] decide, so a user listed there can always
+ *   log in. A WebTV port's built-in login is never asked about.
+ *   enabled = off             on | off. on needs a server and a secret; it
+ *                             also lets auth = pap | chap stand with no user
+ *   server = none             the server's IPv4 address, or none
+ *   port = 1812               1..65535
+ *   secret = ""               the shared secret, 0..64 octets written as a
+ *                             user secret is; redacted in a dump as the admin
+ *                             password is
+ *   timeout = 3               seconds for an answer, 1..10
+ *   tries = 2                 times a request is sent, 1..5
+ *   require_message_authenticator = on
+ *                             on | off: drop a reply that has no
+ *                             Message-Authenticator (RFC 3579), the defence
+ *                             against BlastRADIUS (CVE-2024-3596). Keep it on;
+ *                             off only for an old server that cannot send one
+ *
  * Numbers are plain decimal without leading zeros. Addresses are dotted
  * quads without leading zeros.
  *
@@ -169,6 +192,7 @@
 #define CFG_SVC_NUMBER_MAX 15
 #define CFG_SVC_HOST_MAX 63
 #define CFG_SVC_NAME_MAX 47
+#define CFG_RADIUS_PORT 1812   /* [radius] port's default */
 #define CFG_PATH_MAX    255    /* longest path cfg_save takes */
 #define CFG_LINE_MAX    640    /* longest line, without the line end */
 #define CFG_FILE_MAX    16384  /* largest file cfg_load reads */
@@ -315,6 +339,14 @@ typedef struct {
     int        do_rfc2217_port; /* 0 = off */
     /* [system] */
     int        update_check;    /* 1 = check GitHub daily for a newer release and offer it on the Firmware page; off = never phone home */
+    /* [radius] */
+    int        radius_on;       /* 1 = each PPP login goes to the RADIUS server first (srv/radius.h) */
+    uint32_t   radius_addr;     /* the server, host order; 0 = none */
+    int        radius_port;
+    char       radius_secret[CFG_SECRET_MAX + 1];   /* the shared secret, "" = none */
+    int        radius_timeout;  /* seconds to wait for an answer, 1..10 */
+    int        radius_tries;    /* times a request is sent, 1..5 */
+    int        radius_require_ma;   /* 1 = a reply without a Message-Authenticator is dropped (BlastRADIUS) */
     /* port 2; the [modem] and [line] fields above and ppp_peer are port 1 */
     cfg_port_t port2;
 } cfg_t;

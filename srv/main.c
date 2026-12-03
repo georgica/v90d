@@ -81,6 +81,7 @@
 #include "update.h"
 #include "netsvc.h"
 #include "vpn.h"
+#include "radsvc.h"
 #include "settings.h"
 
 #define PORTS CFG_PORTS
@@ -357,6 +358,7 @@ static void adopt(const cfg_t *n)
     termsvc_want(menu_wanted(n));
     relay_want(n);
     dialsvc_apply(n);
+    radsvc_apply(n);
 }
 
 static int store(const cfg_t *n)
@@ -598,6 +600,25 @@ static void usage(void)
     exit(2);
 }
 
+/* the box's model for the web pages ("HT802"), from its device tree
+ * ("Grandstream HT802 (v90d)"); none on a box whose tree does not say */
+static void read_model(void)
+{
+    static char model[24];
+    char line[96];
+    const char *p;
+    size_t n;
+    FILE *f = fopen("/proc/device-tree/model", "r");
+    if (!f) return;
+    if (fgets(line, sizeof line, f)) {
+        p = strstr(line, "HT8");
+        if (!p) p = strstr(line, "OBi");
+        n = p ? strcspn(p, " (\n") : 0;
+        if (n && n < sizeof model) { memcpy(model, p, n); model[n] = 0; status_model(model); }
+    }
+    fclose(f);
+}
+
 int main(int argc, char **argv)
 {
     static uint8_t pending[PORTS][1600]; static ssize_t pending_n[PORTS];
@@ -719,6 +740,7 @@ int main(int argc, char **argv)
         srv_set_originate(&S[p], originate);
         srv_set_ppp_trace(&S[p], ppp_trace_log);
         srv_set_heavy_slot(&S[p], &heavy_inflight);   /* one heavy call (x2 or K56flex) at a time across the ports */
+        radsvc_attach(&S[p], p);                     /* [radius]: each login to the server first */
         if ((size_t)p < strlen(rx_formats)) {
             if (line_set_linear(&line[p], rx_formats[p] == 'l') < 0)
                 logf_(CFG_LOG_WARN, "line %s: cannot set the receive format: %s", line_spec[p], strerror(errno));
@@ -747,6 +769,7 @@ int main(int argc, char **argv)
     netsvc_apply();
     httpd_init(&H, &live, &S[0].status);
     if (n_ports > 1) httpd_status2(&H, &S[1].status);
+    read_model();
     httpd_on_save(&H, on_save, NULL);
     httpd_on_vpn(&H, netsvc_on_vpn, NULL);
     httpd_on_bbs(&H, bbslink_rows, NULL);
@@ -761,6 +784,8 @@ int main(int argc, char **argv)
     termsvc_want(menu_wanted(&live));
     relay_want(&live);
     settings_set_svc_rows(bbslink_svc_rows);
+    radsvc_set_nas(if_address(lan_if));
+    radsvc_apply(&live);
 
     /* The line gives us 10 ms blocks and wants each answered in time; a late
      * one costs the caller's modem its training. So: ahead of everything
@@ -854,6 +879,7 @@ int main(int argc, char **argv)
             dialsvc_poll(now_ms);
             actsvc_poll();
             dnsrelay_poll(now_ms);
+            radsvc_poll(now_ms);
             ra6_poll(now_ms);
             ra6_log();
             clat_poll(now_ms);
@@ -878,6 +904,7 @@ int main(int argc, char **argv)
                 blocks = 0;
                 for (i = 0; i < n_ports; i++)
                     if (t > 1600000000 && S[i].tel.state == TEL_ONHOOK) srv_set_clock(&S[i], (uint32_t)t);
+                radsvc_set_nas(if_address(lan_if));      /* NAS-IP-Address: DHCP may change it */
                 if (live.status_listen == CFG_LISTEN_LAN) {
                     uint32_t a = if_address(lan_if);
                     if (a != listen_addr || H.listen_fd < 0) {
@@ -908,6 +935,7 @@ int main(int argc, char **argv)
 
     httpd_close(&H);
     dialsvc_stop();
+    radsvc_stop();
     netsvc_stop();
     bbslink_stop();
     update_stop();

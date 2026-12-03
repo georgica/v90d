@@ -43,6 +43,7 @@ typedef char httpd_pages_fit[HTTPD_BODY_MAX >= STATUS_HTML_MAX && HTTPD_BODY_MAX
 static const char CT_TEXT[] = "text/plain; charset=us-ascii";
 static const char CT_HTML[] = "text/html; charset=utf-8";
 static const char CT_JS[]   = "text/javascript; charset=us-ascii";
+static const char CT_CSS[]  = "text/css; charset=us-ascii";
 /* extra header lines of some answers */
 static const char ALLOW_READ[] = "Allow: GET, HEAD\r\n";
 static const char ALLOW_FORM[] = "Allow: GET, HEAD, POST\r\n";
@@ -95,10 +96,10 @@ static void put_head(sbuf_t *s, int code, const char *ctype, size_t clen, const 
     sb_puts(s, "\r\nConnection: close\r\n");
     /* the script is the same for everyone and named with the firmware's
      * version (page.h): kept by the browser; everything else never */
-    sb_puts(s, ctype == CT_JS ? "Cache-Control: max-age=86400\r\n" : "Cache-Control: no-store\r\n");
+    sb_puts(s, ctype == CT_JS || ctype == CT_CSS ? "Cache-Control: max-age=86400\r\n" : "Cache-Control: no-store\r\n");
     sb_puts(s, ""
                "X-Content-Type-Options: nosniff\r\n"
-               "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'self';"
+               "Content-Security-Policy: default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self';"
                " connect-src 'self'; form-action 'self'; frame-ancestors 'none'\r\n");
     if (extra) sb_puts(s, extra);
     sb_puts(s, "\r\n");
@@ -398,6 +399,7 @@ static int cross_site(httpd_t *h, httpd_conn_t *c, const char *p, size_t n, uint
 
 /* /ui.js is served from one answer buffer: it must fit (C99, no static assert) */
 typedef char page_js_fits[sizeof PAGE_JS - 1 <= HTTPD_BODY_MAX ? 1 : -1];
+typedef char page_style_fits[sizeof PAGE_STYLE - 1 <= HTTPD_BODY_MAX ? 1 : -1];
 
 /* the Content-Type value is the media type t (any case), alone or with parameters */
 static int media_is(const hdr_t *hd, const char *t)
@@ -430,6 +432,59 @@ static int body_length(httpd_t *h, httpd_conn_t *c, const char *p, size_t n, siz
 #define SESSION_MS    (15u * 60u * 1000u)   /* a session ends this long after its last use */
 #define LOGIN_HOLD_MS 1000u                 /* after a wrong login nobody is heard this long */
 #define SID_LEN       32
+
+/* The look the request's theme cookie asks for (page.h, page_theme): 1
+ * light, 2 dark, 0 none or anything else (the browser's). */
+static int theme_of(const char *p, size_t n)
+{
+    hdr_t ck;
+    size_t i = 0;
+    hdr_find(p, n, "cookie", &ck);
+    while (i < ck.len) {
+        size_t b, e;
+        while (i < ck.len && (is_blank(ck.v[i]) || ck.v[i] == ';')) i++;
+        b = i;
+        while (i < ck.len && ck.v[i] != ';') i++;
+        e = i;
+        while (e > b && is_blank(ck.v[e - 1])) e--;
+        if (e - b == 11 && memcmp(ck.v + b, "theme=light", 11) == 0) return 1;
+        if (e - b == 10 && memcmp(ck.v + b, "theme=dark", 10) == 0) return 2;
+    }
+    return 0;
+}
+
+/* /theme?t=light|dark|auto&r=/page: keep the choice in a cookie (a year;
+ * auto takes it away) and go back to the page. r is a path of this box
+ * only, of plain characters; anything else goes back to /. */
+static void theme_set(httpd_t *h, httpd_conn_t *c, const char *q, size_t qn, int head_only, uint32_t now)
+{
+    char hd[160], back[64];
+    const char *t = "auto";
+    size_t i = 0;
+    sbuf_t s;
+    strcpy(back, "/");
+    while (q && i < qn) {
+        size_t e = i, k;
+        while (e < qn && q[e] != '&') e++;
+        if (e - i == 7 && memcmp(q + i, "t=light", 7) == 0) t = "light";
+        else if (e - i == 6 && memcmp(q + i, "t=dark", 6) == 0) t = "dark";
+        else if (e - i > 3 && e - i - 2 < sizeof back && q[i] == 'r' && q[i + 1] == '=' && q[i + 2] == '/' && q[i + 3] != '/') {
+            for (k = i + 2; k < e; k++) {
+                char ch = q[k];
+                if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9')
+                      || ch == '/' || ch == '.' || ch == '_' || ch == '-')) break;
+            }
+            if (k == e) { memcpy(back, q + i + 2, e - i - 2); back[e - i - 2] = 0; }
+        }
+        i = e + 1;
+    }
+    sb_init(&s, hd, sizeof hd);
+    sb_puts(&s, "Location: "); sb_puts(&s, back);
+    sb_puts(&s, "\r\nSet-Cookie: theme="); sb_puts(&s, t);
+    sb_puts(&s, strcmp(t, "auto") ? "; Path=/; Max-Age=31536000; SameSite=Lax\r\n" : "; Path=/; Max-Age=0\r\n");
+    sb_end(&s);
+    respond_text(h, c, 303, hd, NULL, head_only, now);
+}
 
 /* The session whose cookie the request carries, or -1; finding it counts
  * as a use of it. */
@@ -913,6 +968,8 @@ static void handle(httpd_t *h, httpd_conn_t *c, size_t n, uint32_t now)
     page_consoles_tab = h->cfg->service == CFG_SERVICE_DREAMCAST || h->cfg->port2.service == CFG_SERVICE_DREAMCAST
                       || h->cfg->service == CFG_SERVICE_SATURN || h->cfg->port2.service == CFG_SERVICE_SATURN;
     settings_set_two_ports(h->status2 != NULL);    /* one port (HT801): no port-2 pages */
+    status_side(h->status, h->status2);            /* the left side of every page */
+    page_theme = theme_of(c->rx, n);               /* and its look */
     if (plen >= 9 && memcmp(uri, "/firmware", 9) == 0) {
         int sub = plen == 9 ? 0 : plen == 16 && memcmp(uri + 9, "/upload", 7) == 0 ? 1
                 : plen == 15 && memcmp(uri + 9, "/stock", 6) == 0 ? 2
@@ -998,6 +1055,19 @@ static void handle(httpd_t *h, httpd_conn_t *c, size_t n, uint32_t now)
         respond_text(h, c, 303, "Location: /\r\nSet-Cookie: sid=; Path=/; Max-Age=0\r\n", NULL, head_only, now);
         return;
     }
+    else if (plen == 6 && memcmp(uri, "/theme", 6) == 0) {
+        /* the light and dark switch in the pages' header: no login needed, it
+         * keeps nothing but the viewer's own look */
+        theme_set(h, c, q ? q + 1 : NULL, q ? ulen - plen - 1 : 0, head_only, now);
+        return;
+    }
+    else if (plen == 7 && memcmp(uri, "/ui.css", 7) == 0) {
+        /* the pages' style sheet (page.h): the same for everyone, as /ui.js */
+        char *body = c->tx + HTTPD_HDR_RESERVE;
+        memcpy(body, PAGE_STYLE, sizeof PAGE_STYLE - 1);
+        finish(h, c, 200, CT_CSS, NULL, (int)(sizeof PAGE_STYLE - 1), head_only, now);
+        return;
+    }
     else if (plen == 6 && memcmp(uri, "/ui.js", 6) == 0) {
         /* the pages' script (page.h): the same for everyone, nothing of the box in it */
         char *body = c->tx + HTTPD_HDR_RESERVE;
@@ -1077,6 +1147,15 @@ void httpd_init(httpd_t *h, cfg_t *cfg, const status_t *status)
     h->cfg = cfg;
     h->status = status;
     h->status2 = NULL;
+    {   /* the style sheet's mark for its address (page.h, page_mark): FNV-1a */
+        static const char hex[] = "0123456789abcdef";
+        const char *style = PAGE_STYLE;       /* the text /ui.css serves */
+        uint32_t m = 2166136261u;
+        size_t k;
+        for (k = 0; k < sizeof PAGE_STYLE - 1; k++) m = (m ^ (unsigned char)style[k]) * 16777619u;
+        for (k = 0; k < 8; k++) page_mark[k] = hex[(m >> (28 - 4 * k)) & 15u];
+        page_mark[8] = 0;
+    }
     h->listen_fd = -1;
     h->rx_timeout_ms = HTTPD_RX_TIMEOUT_MS;
     h->tx_timeout_ms = HTTPD_TX_TIMEOUT_MS;
