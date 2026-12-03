@@ -94,6 +94,12 @@ static int on_pap(void *ctx, const uint8_t *user, size_t ulen, const uint8_t *pa
     return d->cfg.ppp.pap_cb(d->cfg.ppp.ctx, user, ulen, pass, plen);
 }
 
+static int on_check(void *ctx, const ppp_login_t *l)
+{
+    dce_t *d = ctx;
+    return d->cfg.ppp.check_cb(d->cfg.ppp.ctx, l);
+}
+
 static void on_trace(void *ctx, int out, uint32_t ms, uint16_t proto, const uint8_t *pkt, size_t n, size_t len)
 {
     dce_t *d = ctx;
@@ -117,6 +123,7 @@ static void ppp_setup(dce_t *d)
     pc.phase_cb = on_phase;
     pc.secret_cb = d->cfg.ppp.secret_cb ? on_secret : NULL;
     pc.pap_cb = d->cfg.ppp.pap_cb ? on_pap : NULL;
+    pc.check_cb = d->cfg.ppp.check_cb ? on_check : NULL;
     pc.trace = d->cfg.ppp.trace ? on_trace : NULL;
     if (!d->cfg.fixed_timers && d->bitrate > 0 && d->rx_bitrate > 0) {
         uint32_t rt = 1000000u / (uint32_t)d->bitrate + 1000000u / (uint32_t)d->rx_bitrate + 1500u;

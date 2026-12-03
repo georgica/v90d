@@ -1422,6 +1422,21 @@ static void test_pending_chap(void)
         CHECK(memcmp(S.mppe_short_send, want8, 8) == 0);
     }
 
+    /* an MS-CHAP v1 answer from the LAN Manager hash alone never goes
+     * there: refused here, as it always was */
+    pending_cfg(&c, PPP_AUTH_MSCHAPV1);
+    start(&c);
+    lcp_up(peer_lcp, sizeof peer_lcp);
+    ch = find(PPP_PROTO_CHAP, 1);
+    CHECK(ch != NULL);
+    if (!ch) return;
+    mschap1_answer(ch, "alice", "wonderland", 0);
+    pull();
+    CHECK_EQ_I(asked_n, 0);
+    CHECK(find(PPP_PROTO_CHAP, 4) != NULL);
+    CHECK_EQ_I(status()->counters.auth_why, PPP_AUTH_WHY_LM_ONLY);
+    CHECK_EQ_I(status()->counters.auth_via, PPP_LOGIN_LOCAL);
+
     /* a CHAP Value of the wrong length never goes there */
     pending_cfg(&c, PPP_AUTH_CHAP);
     start(&c);

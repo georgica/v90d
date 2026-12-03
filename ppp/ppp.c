@@ -1249,7 +1249,8 @@ static int chap_local(ppp_t *p, const uint8_t *d, size_t vs, const uint8_t **pus
 /* Hand the login to check_cb. 1: it is waiting for ppp_auth_done now; 0:
  * check it here. A login that check_cb could not be given whole (a name
  * or a password longer than we keep, a CHAP Value of the wrong length) is
- * checked here, where it fails as it always did. */
+ * checked here, where it fails as it always did (so is an MS-CHAP v1
+ * answer without the NT response). */
 static int login_ask(ppp_t *p, uint8_t id, const uint8_t *user, size_t ul,
                      const uint8_t *val, size_t vl)
 {
@@ -1258,6 +1259,10 @@ static int login_ask(ppp_t *p, uint8_t id, const uint8_t *user, size_t ul,
     if (!p->cfg.check_cb || ul > PPP_NAME_MAX || vl > PPP_LOGIN_VAL_MAX)
         return 0;
     if (is_chap(p->auth_proto) && vl != (p->auth_proto == PPP_AUTH_CHAP ? 16u : 49u))
+        return 0;
+    /* an MS-CHAP v1 answer from the LAN Manager hash alone is refused here
+     * (chap_local); it is not put to a server either, which might take it */
+    if (p->auth_proto == PPP_AUTH_MSCHAPV1 && !(val[48] & 1))
         return 0;
     if (++p->login_serial == 0)
         p->login_serial = 1;
