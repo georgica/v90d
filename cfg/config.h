@@ -78,7 +78,24 @@
  *                             does it. Answering only, needs v34 in
  *                             modulations. Shares the one heavy call at a
  *                             time with x2.
- *   rings = 1                 rings before answer, 1..10
+ *   bell103 = on              on | off (default on): answer a caller that
+ *                             starts as a Bell 103 modem (300 bit/s, no V.8)
+ *   bell212a = on             on | off (default on): answer a Bell 212A
+ *                             caller (1200 bit/s, after the Bell answer tone);
+ *                             only with v22 or v22bis in modulations
+ *   v23 = off                 on | off (default off): V.23 (1200 bit/s one
+ *                             way, 75 the other; Minitel, Prestel), we send
+ *                             the 1200. A caller without V.8 gets it only
+ *                             after the V.22 and V.21 waits (some 28 s)
+ *                             unless both are off. Experimental.
+ *   mnp = off                 on | off (default off): MNP error control
+ *                             (V.42 Annex A) for a caller that asks for it
+ *                             with an LR; needs v42 = on
+ *   hst = off                 on | off (default off): answer U.S. Robotics
+ *                             HST callers (9600 and up one way, 450 or 300
+ *                             back, MNP). Answering only, needs v42 = on;
+ *                             turns MNP on for the call. Experimental.
+ *   rings = 1                rings before answer, 1..10
  *   law = ulaw                ulaw | alaw
  *
  *   [line]
@@ -262,6 +279,7 @@ typedef struct {
     uint32_t   ppp_peer;
     unsigned   modulations;
     int        max_down, max_up, tx_level, v42, v42bis, v92, x2, k56, rings, law;
+    int        bell103, bell212a, v23, mnp, hst;
     char       line_number[CFG_NUMBER_MAX + 1];
     int        line_tones, busy_chance, drop_mean_min, session_limit_min, idle_timeout_min;
     int        service;
@@ -306,6 +324,11 @@ typedef struct {
     int        v92;             /* 1 = offer V.92 PCM upstream to V.92 callers (needs v90 in modulations to matter) */
     int        x2;              /* 1 = offer x2 (U.S. Robotics' 56k of 1997) to callers whose modem does it (answering only, needs v34 in modulations; may be on for both ports, but the daemon serves one heavy call at a time) */
     int        k56;             /* 1 = offer K56flex (the 1996 56k, experimental) to callers whose modem does it (answering only, needs v34 in modulations; shares the one heavy call at a time with x2) */
+    int        bell103;         /* 1 = answer Bell 103 callers (default 1) */
+    int        bell212a;        /* 1 = answer Bell 212A callers (default 1; only with V.22 / V.22bis on) */
+    int        v23;             /* 1 = offer V.23 (default 0, experimental) */
+    int        mnp;             /* 1 = MNP error control for a caller's LR (default 0; needs v42) */
+    int        hst;             /* 1 = answer HST callers (default 0, experimental; needs v42; MNP on for the call) */
     int        rings;
     int        law;             /* CFG_LAW_* */
     /* [line] */

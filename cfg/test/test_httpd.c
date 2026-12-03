@@ -919,7 +919,7 @@ static void test_settings_post(void)
     memset(&sv, 0, sizeof sv);
 
     /* a good post: callback, then redirect, and the new values are served */
-    CHECK_EQ_I(post("", "busy_chance=40&number=5550000&pass1=NEWSECRET&v92=on&max_upstream=48000"), 303);
+    CHECK_EQ_I(post("", "busy_chance=40&number=5550000&pass1=NEWSECRET&mod_v92=1&max_upstream=48000"), 303);
     len = (int)strlen(resp);
     CHECK(parse_resp(resp, len, &r));
     CHECK_EQ_I(r.code, 303);
@@ -944,13 +944,13 @@ static void test_settings_post(void)
     CHECK_EQ_I(cfg_validate(&C, NULL, 0), CFG_OK);
     CHECK_EQ_I(code_of("GET /settings?saved=1 HTTP/1.0\r\n\r\n"), 200);
     CHECK(strstr(resp, "name=\"busy_chance\" size=\"6\" maxlength=\"5\" value=\"40\">") != NULL);
-    CHECK(strstr(resp, "<option value=\"on\" selected>On: offer PCM upstream to V.92 callers</option>") != NULL);
+    CHECK(strstr(resp, "name=\"mod_v92\" value=\"1\" checked> V.92") != NULL);
     CHECK(strstr(resp, "name=\"max_upstream\" size=\"6\" maxlength=\"5\" value=\"48000\">") != NULL);
     CHECK(strstr(resp, "value=\"5550000\"") != NULL);
     CHECK(strstr(resp, "SECRET") == NULL);
     CHECK_EQ_I(code_of("GET /config HTTP/1.0\r\n\r\n"), 200);
     CHECK(strstr(resp, "\nnumber = 5550000\n") != NULL && strstr(resp, "\nbusy_chance = 40\n") != NULL);
-    CHECK(strstr(resp, "\nmax_upstream = 48000\n") != NULL && strstr(resp, "\nv42bis = on\nv92 = on\nx2 = off\nk56 = off\nrings = 1\n") != NULL);
+    CHECK(strstr(resp, "\nmax_upstream = 48000\n") != NULL && strstr(resp, "\nv42bis = on\nv92 = on\nx2 = off\nk56 = off\nbell103 = on\nbell212a = on\nv23 = off\nmnp = off\nhst = off\nrings = 1\n") != NULL);
     CHECK(strstr(resp, "SECRET") == NULL);
 
     /* a value that is not acceptable: the form again with the reason, 400,
@@ -1168,7 +1168,7 @@ static void test_settings_size(void)
         n = snprintf(big, sizeof big, "number=%%2A%%2A%%2A%%2A%%2A%%2A%%2A%%2A%%2A%%2A%%2A%%2A%%2A%%2A%%2A%%2A%%2A%%2A%%2A%%2A"
                      "&tones=eu&rings=10&busy_chance=100&drop_mean=10080&session_limit=10080"
                      "&idle_timeout=10080&mods=1&mod_v90=1&mod_v22bis=1&mod_v22=1&mod_v21=1"
-                     "&max_downstream=56000&max_upstream=48000&v92=off&auth=chap");
+                     "&max_downstream=56000&max_upstream=48000&mod_v92=0&auth=chap");
         for (i = 0; i < CFG_MAX_USERS; i++) {
             n += snprintf(big + n, sizeof big - (size_t)n, "&user%d=%c", i, 'a' + i);
             for (k = 1; k < CFG_NAME_MAX; k++) n += snprintf(big + n, sizeof big - (size_t)n, "%%22");

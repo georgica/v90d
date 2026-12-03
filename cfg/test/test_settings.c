@@ -173,8 +173,7 @@ static void test_page(void)
     CHECK(has(html, "name=\"max_upstream\" size=\"6\" maxlength=\"5\" value=\"33600\">"));
     CHECK(has(html, "<small>bit/s, 300 to 48000</small>")); CHECK(!has(html, "300 to 33600"));
     /* V.92: a switch, on unless switched off */
-    CHECK(has(html, "<tr><th>V.92</th><td>" "<select name=\"v92\"><option value=\"off\">Off: V.90 upstream (V.34, up to 33600 bit/s)</option>"
-                    "<option value=\"on\" selected>On: offer PCM upstream to V.92 callers</option></select>"));
+    CHECK(has(html, "<input type=\"checkbox\" name=\"mod_v92\" value=\"1\" checked> V.92</label>"));
     CHECK(has(html, "AT+PIG=0")); CHECK(!has(html, "simulation"));
     CHECK(has(html, "<input type=\"text\" name=\"user0\" size=\"24\" maxlength=\"63\" value=\"\">"));
     /* no user yet: the one new row, with its Add button */
@@ -214,8 +213,7 @@ static void test_page(void)
     CHECK(has(html, "name=\"max_upstream\" size=\"6\" maxlength=\"5\" value=\"1200\">"));
     c.v92 = 1;
     CHECK(settings_render_html(&c, 0, NULL, html, sizeof html) > 0);
-    CHECK(has(html, "<select name=\"v92\"><option value=\"off\">Off: V.90 upstream (V.34, up to 33600 bit/s)</option>"
-                    "<option value=\"on\" selected>On: offer PCM upstream to V.92 callers</option></select>"));
+    CHECK(has(html, "<input type=\"checkbox\" name=\"mod_v92\" value=\"1\" checked> V.92</label>"));
     c.v92 = 0;
     n = settings_render_html(&c, 0, NULL, html, sizeof html);
     CHECK(has(html, "name=\"user0\" size=\"24\" maxlength=\"63\" value=\"alice\">"));
@@ -319,7 +317,7 @@ static void test_escaping(void)
 
     /* fields outside their range do not index anything */
     base(&c);
-    c.line_tones = 7; c.auth = -3; c.lan_dhcp = 5; c.service = 9; c.dc_now = c.dc_lan = c.dc_upnp = c.dc_iwango = c.sat_match = 9; c.v92 = 9; c.x2 = 9; c.k56 = 9; c.compression = 9; c.update_check = 9; c.dns_relay = 9; c.ipv6 = 9; c.n_users = 1000; c.modulations = 0xffffffffu;
+    c.line_tones = 7; c.auth = -3; c.lan_dhcp = 5; c.service = 9; c.dc_now = c.dc_lan = c.dc_upnp = c.dc_iwango = c.sat_match = 9; c.v92 = 9; c.x2 = 9; c.k56 = 9; c.v42 = 9; c.v42bis = 9; c.bell103 = 9; c.bell212a = 9; c.v23 = 9; c.mnp = 9; c.hst = 9; c.compression = 9; c.update_check = 9; c.dns_relay = 9; c.ipv6 = 9; c.n_users = 1000; c.modulations = 0xffffffffu;
     c.rings = -2147483647 - 1; c.max_down = 2147483647;
     CHECK(settings_render_html(&c, 0, NULL, html, sizeof html) > 0);
     CHECK(has(html, "name=\"rings\" size=\"6\" maxlength=\"5\" value=\"-2147483648\">"));
@@ -447,10 +445,10 @@ static void test_ethernet(void)
     CHECK_EQ_I(out.dc_iwango, 0); CHECK_EQ_I(out.port2.dc_iwango, 1);
     CHECK_EQ_I(apply(&c, "dreamcast_iwango=yes", &out), SETTINGS_INVALID);
     /* V.92: the same kind of switch, on the modem page */
-    CHECK_EQ_I(apply(&c, "v92=on", &out), SETTINGS_OK);
+    CHECK_EQ_I(apply(&c, "mod_v92=1", &out), SETTINGS_OK);
     CHECK_EQ_I(out.v92, 1); CHECK_EQ_I(out.service, CFG_SERVICE_INTERNET);
     c.v92 = 1;
-    CHECK_EQ_I(apply(&c, "v92=off", &out), SETTINGS_OK);
+    CHECK_EQ_I(apply(&c, "mod_v92=0", &out), SETTINGS_OK);
     CHECK_EQ_I(out.v92, 0);
     CHECK_EQ_I(apply(&c, "rings=2", &out), SETTINGS_OK);         /* absent: kept */
     CHECK_EQ_I(out.v92, 1);
@@ -470,11 +468,11 @@ static void test_ethernet(void)
     CHECK_EQ_I(out.compression, 0);
     c.compression = 1;
     CHECK_EQ_I(apply(&c, "compression=deflate", &out), SETTINGS_INVALID);
-    CHECK_EQ_I(apply(&c, "v92=maybe", &out), SETTINGS_INVALID);
-    CHECK(strcmp(err, "[modem] v92: 'maybe' is not one of: on, off") == 0);
-    CHECK_EQ_I(apply(&c, "v92=on&v92=off", &out), SETTINGS_BAD);
+    CHECK_EQ_I(apply(&c, "mod_v92=maybe", &out), SETTINGS_INVALID);
+    CHECK(strcmp(err, "[modem] mod_v92: 'maybe' is not 0 or 1") == 0);
+    CHECK_EQ_I(apply(&c, "mod_v92=1&mod_v92=0", &out), SETTINGS_BAD);
     /* v92 = on without v90 in the list is valid (it just has no effect) */
-    CHECK_EQ_I(apply(&c, "v92=on&mods=1&mod_v34=1", &out), SETTINGS_OK);
+    CHECK_EQ_I(apply(&c, "mod_v92=1&mods=1&mod_v34=1", &out), SETTINGS_OK);
     CHECK_EQ_I(out.v92, 1); CHECK_EQ_I(out.modulations, CFG_MOD_V34);
     /* upstream above 33600 is for V.92 */
     CHECK_EQ_I(apply(&c, "max_upstream=48000", &out), SETTINGS_OK);
@@ -644,6 +642,42 @@ static void test_dialout_page(void)
 }
 
 /* the RADIUS page (/radius, under Users), and the Users page's line about it */
+
+/* the Modem page's switches for error control and the older modulations
+ * (0.17.2): shown with their values, and a post sets them */
+static void test_modem_switches(void)
+{
+    cfg_t c, out;
+    char err[256];
+    const char *p, *q;
+    base(&c);
+    CHECK(settings_render_page(&c, SETTINGS_MODEM, 0, NULL, html, sizeof html) > 0);
+    /* every modulation is a box of the one row, fastest first */
+    p = strstr(html, "name=\"mod_v92\""); q = strstr(html, "name=\"mod_hst\"");
+    CHECK(p != NULL && q != NULL && p < q);
+    CHECK(p && q && strstr(p, "name=\"mod_v90\"") < q && strstr(p, "name=\"mod_k56\"") < q && strstr(p, "name=\"mod_v23\"") < q);
+    CHECK(has(html, "<input type=\"checkbox\" name=\"mod_bell103\" value=\"1\" checked> Bell 103</label>"));
+    CHECK(has(html, "<input type=\"checkbox\" name=\"mod_bell212a\" value=\"1\" checked> Bell 212A</label>"));
+    CHECK(has(html, "<input type=\"checkbox\" name=\"mod_v23\" value=\"1\"> V.23</label>"));
+    CHECK(has(html, "<input type=\"checkbox\" name=\"mod_hst\" value=\"1\"> HST</label>"));
+    CHECK(has(html, "<input type=\"checkbox\" name=\"mod_x2\" value=\"1\"> x2</label>"));
+    CHECK(!has(html, "<select name=\"v92\"")); CHECK(!has(html, "<select name=\"hst\""));
+    /* error control stays switches */
+    CHECK(has(html, "<select name=\"v42\"><option value=\"off\">Off: no error control, characters as they come</option><option value=\"on\" selected>"));
+    CHECK(has(html, "<select name=\"v42bis\">"));
+    CHECK(has(html, "<select name=\"mnp\"><option value=\"off\" selected>"));
+    /* the whole row posted: what is not checked is off */
+    CHECK_EQ_I(settings_apply(&c, "mods=1&mod_v34=1&mod_v23=1&mod_hst=1&mnp=on", 43, &out, err, sizeof err), SETTINGS_OK);
+    CHECK_EQ_I(out.modulations, CFG_MOD_V34);
+    CHECK_EQ_I(out.bell103, 0); CHECK_EQ_I(out.bell212a, 0); CHECK_EQ_I(out.v92, 0);
+    CHECK_EQ_I(out.v23, 1); CHECK_EQ_I(out.mnp, 1); CHECK_EQ_I(out.hst, 1);
+    /* one box alone: the others kept */
+    CHECK_EQ_I(settings_apply(&c, "mod_bell103=0", 13, &out, err, sizeof err), SETTINGS_OK);
+    CHECK_EQ_I(out.bell103, 0); CHECK_EQ_I(out.bell212a, 1); CHECK_EQ_I(out.v92, c.v92);
+    /* HST needs V.42: the config's rule refuses the pair */
+    CHECK(settings_apply(&c, "v42=off&v42bis=off&mod_hst=1", 28, &out, err, sizeof err) != SETTINGS_OK);
+    CHECK(has(err, "hst = on needs v42 = on"));
+}
 static void test_radius_page(void)
 {
     static char ref[SETTINGS_HTML_MAX];
@@ -830,21 +864,21 @@ static void test_port2(void)
     CHECK(has(html, "name=\"mod_v90\" value=\"1\">"));
     CHECK(has(html, "name=\"mod_v34\" value=\"1\" checked>"));
     CHECK(has(html, "name=\"max_downstream\" size=\"6\" maxlength=\"5\" value=\"28800\""));
-    CHECK(has(html, "<option value=\"on\" selected>On: offer"));
+    CHECK(has(html, "name=\"mod_v92\" value=\"1\" checked>"));
     CHECK(has(html, "<b>Modem Settings</b>"));
     /* V.92 per port: the same field name, the hidden port=2 says whose it is */
-    CHECK_EQ_I(apply(&c, "port=2&v92=off", &out), SETTINGS_OK);
+    CHECK_EQ_I(apply(&c, "port=2&mod_v92=0", &out), SETTINGS_OK);
     CHECK_EQ_I(out.port2.v92, 0); CHECK_EQ_I(out.v92, 1);
     CHECK(settings_render_page(&out, SETTINGS_MODEM2, 0, NULL, html, sizeof html) > 0);
-    CHECK(has(html, "<select name=\"v92\"><option value=\"off\" selected>") && has(html, "<option value=\"on\">On: offer"));
+    CHECK(has(html, "name=\"mod_v92\" value=\"1\"> V.92"));
     CHECK(settings_render_page(&out, SETTINGS_MODEM, 0, NULL, html, sizeof html) > 0);
-    CHECK(has(html, "<option value=\"on\" selected>On: offer"));
+    CHECK(has(html, "name=\"mod_v92\" value=\"1\" checked>"));
     CHECK(settings_render_page(&out, SETTINGS_LINE, 0, NULL, html, sizeof html) > 0);
-    CHECK(!has(html, "name=\"v92\""));
-    CHECK_EQ_I(apply(&c, "v92=off", &out), SETTINGS_OK);
+    CHECK(!has(html, "name=\"mod_v92\""));
+    CHECK_EQ_I(apply(&c, "mod_v92=0", &out), SETTINGS_OK);
     CHECK_EQ_I(out.v92, 0); CHECK_EQ_I(out.port2.v92, 1);
-    CHECK_EQ_I(apply(&c, "port=2&v92=1", &out), SETTINGS_INVALID);
-    CHECK(strcmp(err, "[modem2] v92: '1' is not one of: on, off") == 0);
+    CHECK_EQ_I(apply(&c, "port=2&mod_v92=on", &out), SETTINGS_INVALID);
+    CHECK(strcmp(err, "[modem2] mod_v92: 'on' is not 0 or 1") == 0);
     CHECK_EQ_I(apply(&c, "port=2&max_upstream=48000", &out), SETTINGS_OK);
     CHECK_EQ_I(out.port2.max_up, 48000); CHECK_EQ_I(out.max_up, 33600);
     CHECK_EQ_I(apply(&c, "port=2&max_upstream=48001", &out), SETTINGS_INVALID);
@@ -952,7 +986,7 @@ static void test_apply(void)
     base(&cur);
     CHECK_EQ_I(apply(&cur,
         "number=%2A70%235550000&tones=eu&rings=3&busy_chance=25&drop_mean=90&session_limit=240"
-        "&idle_timeout=15&mods=1&mod_v90=1&mod_v22=1&max_downstream=33600&max_upstream=9600&v92=on"
+        "&idle_timeout=15&mods=1&mod_v90=1&mod_v22=1&max_downstream=33600&max_upstream=9600&mod_v92=1"
         "&auth=pap&user0=alice&pass0=&user1=bob&pass1=new+pass%21&user2=&pass2=&user3=dave&pass3=d%26d"
         "&user4=&pass4=&user5=&pass5=&user6=&pass6=&user7=&pass7=&user8=&pass8=&user9=&pass9="
         "&user10=&pass10=&user11=&pass11=&user12=&pass12=&user13=&pass13=&user14=&pass14="
@@ -963,6 +997,7 @@ static void test_apply(void)
     want.line_tones = CFG_TONES_EU; want.rings = 3; want.busy_chance = 25;
     want.drop_mean_min = 90; want.session_limit_min = 240; want.idle_timeout_min = 15;
     want.modulations = CFG_MOD_V90 | CFG_MOD_V22;
+    want.bell103 = 0; want.bell212a = 0;    /* the whole Modulations row posted: unchecked is off */
     want.max_down = 33600; want.max_up = 9600; want.v92 = 1;
     want.auth = CFG_AUTH_PAP;
     memset(want.users, 0, sizeof want.users);
@@ -1192,8 +1227,8 @@ static void test_invalid(void)
         { "max_downstream=56001", "[modem] max_downstream: 56001 is out of range 300..56000" },
         { "max_upstream=299", "[modem] max_upstream: 299 is out of range 300..48000" },
         { "max_upstream=48001", "[modem] max_upstream: 48001 is out of range 300..48000" },
-        { "v92=1", "[modem] v92: '1' is not one of: on, off" },
-        { "v92=", "[modem] v92: '' is not one of: on, off" },
+        { "mod_v92=2", "[modem] mod_v92: '2' is not 0 or 1" },
+        { "mod_v92=", "[modem] mod_v92: '' is not 0 or 1" },
         { "mod_v90=on", "[modem] mod_v90: 'on' is not 0 or 1" },
         { "mod_v21=", "[modem] mod_v21: '' is not 0 or 1" },
         { "mods=yes", "[modem] mods: 'yes' is not 0 or 1" },
@@ -1311,7 +1346,7 @@ static void test_round_trip(void)
     cfg_default(&c);
     CHECK(settings_render_html(&c, 0, NULL, html, sizeof html) > 0);
     n = submit(html, body, sizeof body);
-    CHECK_EQ_I(n, 7 + 1 + 1 + 6 + 2 + 2 * 1 + 6 + 1 + 1 + 1 + 1 + 5 + 1 + 1 + 1 + 1 + 1);     /* no user: the new row only */     /* service, v92, x2, k56, compression, the four Dreamcast switches, the Saturn one, update_check, dns_relay, ipv6 */
+    CHECK_EQ_I(n, 7 + 1 + 1 + 6 + 2 + 2 * 1 + 6 + 1 + 1 + 1 + 1 + 5 + 1 + 1 + 1 + 1 + 1 + 3);     /* no user: the new row only; + the Modem page's v42, v42bis, bell103, bell212a, v23, mnp, hst */     /* service, v92, x2, k56, compression, the four Dreamcast switches, the Saturn one, update_check, dns_relay, ipv6 */
     CHECK_EQ_I(apply(&c, body, &out), SETTINGS_OK);
     CHECK(memcmp(&c, &out, sizeof c) == 0);
 
@@ -1333,7 +1368,7 @@ static void test_round_trip(void)
     strcpy(c.users[1].name, "caf\xe9\x01");
     CHECK(settings_render_html(&c, 0, NULL, html, sizeof html) > 0);
     n = submit(html, body, sizeof body);
-    CHECK_EQ_I(n, 7 + 1 + 1 + 1 + 2 + 2 * 3 - 1 + 6 + 1 + 1 + 1 + 1 + 5 + 1 + 1 + 1 + 1 + 1);     /* the three users */     /* + update_check, x2, k56, dns_relay, ipv6 */
+    CHECK_EQ_I(n, 7 + 1 + 1 + 1 + 2 + 2 * 3 - 1 + 6 + 1 + 1 + 1 + 1 + 5 + 1 + 1 + 1 + 1 + 1 + 3);     /* the three users; + the Modem page's seven */     /* + update_check, x2, k56, dns_relay, ipv6 */
     CHECK_EQ_I(apply(&c, body, &out), SETTINGS_OK);
     CHECK(memcmp(&c, &out, sizeof c) == 0);
 
@@ -1390,7 +1425,7 @@ static uint32_t rnd(void)
 static void test_fuzz(void)
 {
     static const char *const words[] = { "rings", "tones", "number", "user0", "pass0", "user15", "pass15",
-        "mods", "mod_v90", "admin_password", "admin_clear", "auth", "busy_chance", "max_upstream", "v92", "on",
+        "mods", "mod_v90", "admin_password", "admin_clear", "auth", "busy_chance", "max_upstream", "mod_v92", "on",
         "=", "=", "=", "&", "&", "%", "%41", "%00", "+", "1", "0", "eu", "chap", "x", "5551234", "\xff" };
     static const char seed[] = "number=5550000&tones=eu&rings=3&mods=1&mod_v90=1&auth=pap"
                                "&user0=alice&pass0=&user4=dave&pass4=dd&admin_password=";
@@ -1619,6 +1654,7 @@ int main(void)
     test_invalid();
     test_malformed();
     test_round_trip();
+    test_modem_switches();
     test_fuzz();
     T_REPORT("test_settings");
 }

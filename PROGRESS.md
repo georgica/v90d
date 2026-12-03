@@ -3870,3 +3870,28 @@ not looked into.
   Netstalgia's nsdiald, so these are settings of `tmenu_cfg` (`mark`,
   `tagline`, `name`) whose defaults keep Netstalgia's screens as they were;
   the wordmark takes V, X, O, 9, "." and "-" as well (`tart_wordmark_text`).
+
+## 0.17.2: every modulation on the Modem page; V.42 and MNP switches; libv90modem 0.8.2
+
+- **libv90modem 0.8.2** (from 0.8.0): `v90m_status` reports each direction's
+  symbol rate (0.8.1), and a V.34-only caller can train at 3429 baud on a
+  port that offers x2 (0.8.2). The modem library is a pre-release upstream.
+- **The Modulations row** has every modulation the library does, as
+  checkboxes, fastest first: V.92, V.90, x2, K56flex, V.34, V.32bis,
+  V.22bis, V.22, Bell 212A, V.23, V.21, Bell 103, HST. V.92, x2 and K56flex
+  were drop-downs; Bell 103 and 212A came on with V.21 and V.22 and had no
+  switch of their own; V.23 and HST were not offered at all. New config keys
+  per port: `bell103` and `bell212a` (on by default, as before), `v23` and
+  `hst` (off; experimental).
+- **Error control** on the Modem page: V.42 (the `v42` key, which had no
+  switch), Modem compression (`v42bis`: V.42bis and V.44), and MNP (new key
+  `mnp`, off by default: MNP error control for a caller that asks with an
+  LR). MNP and HST need V.42 on. HST turns MNP on for its call and links the
+  MNP endpoint to the modem before the call starts, as the library requires.
+- V.23 calls are characters with no error control, like V.21. MNP gets the
+  line's rates (`v90m_ec_set_rates`) at connect and at each rate change.
+- Status, call log and terminal menu name V.23, HST, x2 and K56flex calls
+  (the log said "?" for x2 and K56flex).
+- Bench: HT802 + USR 56K, PPP over V.92 with MNP on and off; LAPM callers
+  are served as before. V.23 and HST were not run live (no such modem on
+  the bench).

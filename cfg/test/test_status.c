@@ -383,7 +383,7 @@ static void test_enums(void)
     CHECK(status_render_html(&s, html, sizeof html) > 0);
     CHECK(has(html, "<tr><th>Modulation</th><td>V.92</td></tr>"));
     CHECK(has(html, "<tr><th>Rx / Tx Rate</th><td>52000 / 44000 bit/s</td></tr>"));
-    s.modulation = (st_mod_t)12;
+    s.modulation = (st_mod_t)(ST_MOD_HST + 1);
     CHECK(status_render_json(&s, json, sizeof json) > 0);
     CHECK(has(json, "\"modulation\":\"unknown\""));
     status_init(&s); s.line = ST_LINE_CONNECTED; s.modulation = ST_MOD_V34;

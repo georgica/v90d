@@ -531,7 +531,8 @@ static uint32_t offered_of(unsigned m)
         { V90M_MOD_K56, 1u << ST_MOD_K56FLEX }, { V90M_MOD_V34, 1u << ST_MOD_V34 },
         { V90M_MOD_V32BIS, 1u << ST_MOD_V32BIS }, { V90M_MOD_V22, (1u << ST_MOD_V22BIS) | (1u << ST_MOD_V22) },
         { V90M_MOD_BELL212A, 1u << ST_MOD_BELL212A }, { V90M_MOD_V21, 1u << ST_MOD_V21 },
-        { V90M_MOD_BELL103, 1u << ST_MOD_BELL103 }
+        { V90M_MOD_BELL103, 1u << ST_MOD_BELL103 }, { V90M_MOD_V23, 1u << ST_MOD_V23 },
+        { V90M_MOD_HST, 1u << ST_MOD_HST }
     };
     uint32_t o = 0;
     size_t i;
@@ -628,10 +629,21 @@ static void call_start(srv_t *s)
     if ((c->modulations & CFG_MOD_V90) && c->v92 && c->v42 && full_options(c, bbs)) d.modulations |= V90M_MOD_V92;
     if (c->modulations & CFG_MOD_V34) d.modulations |= V90M_MOD_V34;
     if (c->modulations & CFG_MOD_V32BIS) d.modulations |= V90M_MOD_V32BIS;
-    /* 1200 bit/s: V.22 and, behind a 2225 Hz answer tone, Bell 212A */
-    if (c->modulations & (CFG_MOD_V22BIS | CFG_MOD_V22)) d.modulations |= V90M_MOD_V22 | V90M_MOD_BELL212A;
-    /* 300 bit/s: V.21 and, for a caller that turns out to be one, Bell 103 */
-    if (c->modulations & CFG_MOD_V21) d.modulations |= V90M_MOD_V21 | V90M_MOD_BELL103;
+    /* 1200 bit/s: V.22 and, behind a 2225 Hz answer tone, Bell 212A (the
+     * library offers 212A only with V.22) */
+    if (c->modulations & (CFG_MOD_V22BIS | CFG_MOD_V22)) {
+        d.modulations |= V90M_MOD_V22;
+        if (c->bell212a) d.modulations |= V90M_MOD_BELL212A;
+    }
+    /* 300 bit/s: V.21, and Bell 103 for a caller that turns out to be one */
+    if (c->modulations & CFG_MOD_V21) d.modulations |= V90M_MOD_V21;
+    if (c->bell103) d.modulations |= V90M_MOD_BELL103;
+    /* V.23 (1200 / 75, we send the 1200), and HST (answering only): each
+     * off unless the owner turned it on. HST runs on MNP error control, so
+     * MNP is on for a call that offers it (config: hst needs v42) */
+    if (c->v23) d.modulations |= V90M_MOD_V23;
+    if (c->hst && !s->originate) d.modulations |= V90M_MOD_HST;
+    if (c->v42 && (c->mnp || (c->hst && !s->originate))) d.v42.mnp.enable = 1;
     /* x2 (U.S. Robotics' 56k of 1997) and K56flex (the 1996 56k, experimental):
      * each offered alongside V.34 when the owner turned it on for this line.
      * The library needs V.34 with either (without it V90M_ENOTSUP), offers
@@ -673,6 +685,7 @@ static void call_start(srv_t *s)
         uint32_t m = d.modulations & (V90M_MOD_V32BIS | V90M_MOD_V22 | V90M_MOD_BELL212A | V90M_MOD_V21 | V90M_MOD_BELL103);
         d.modulations = m ? m : d.modulations & V90M_MOD_V34;   /* the owner left only fast ones on */
         d.v42.detect = 1; d.v42.fallback = 1; d.v42.t400_ms = 1;
+        d.v42.mnp.enable = 0;
         d.v42.lapm.v42bis_tx = 0; d.v42.lapm.v42bis_rx = 0; d.v42.lapm.v44_tx = 0; d.v42.lapm.v44_rx = 0;
     }
     if (!c->v42bis) {
@@ -766,6 +779,8 @@ static st_mod_t mod_of(int m)
     case V90M_CONN_V21: return ST_MOD_V21;
     case V90M_CONN_BELL103: return ST_MOD_BELL103;
     case V90M_CONN_BELL212A: return ST_MOD_BELL212A;
+    case V90M_CONN_V23: return ST_MOD_V23;
+    case V90M_CONN_HST: return ST_MOD_HST;
     default: return ST_MOD_NONE;
     }
 }
