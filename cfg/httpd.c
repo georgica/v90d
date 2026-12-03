@@ -1147,6 +1147,15 @@ void httpd_init(httpd_t *h, cfg_t *cfg, const status_t *status)
     h->cfg = cfg;
     h->status = status;
     h->status2 = NULL;
+    {   /* the style sheet's mark for its address (page.h, page_mark): FNV-1a */
+        static const char hex[] = "0123456789abcdef";
+        const char *style = PAGE_STYLE;       /* the text /ui.css serves */
+        uint32_t m = 2166136261u;
+        size_t k;
+        for (k = 0; k < sizeof PAGE_STYLE - 1; k++) m = (m ^ (unsigned char)style[k]) * 16777619u;
+        for (k = 0; k < 8; k++) page_mark[k] = hex[(m >> (28 - 4 * k)) & 15u];
+        page_mark[8] = 0;
+    }
     h->listen_fd = -1;
     h->rx_timeout_ms = HTTPD_RX_TIMEOUT_MS;
     h->tx_timeout_ms = HTTPD_TX_TIMEOUT_MS;

@@ -1045,6 +1045,13 @@ static void test_settings_post(void)
     CHECK(strstr(resp, "<a href=\"/theme?t=light&amp;r=/\">Light</a>") != NULL);
     len = exchange("GET / HTTP/1.0\r\nCookie: theme=purple\r\n\r\n", resp, sizeof resp);
     CHECK(strstr(resp, "<html lang=\"en\">") != NULL && strstr(resp, "Theme: <b>Auto</b>") != NULL);
+    {   /* the style sheet's address: a mark of its text, eight hex digits */
+        const char *v = strstr(resp, "href=\"/ui.css?v=");
+        int k;
+        CHECK(v != NULL);
+        for (k = 0; v && k < 8; k++) CHECK(v[16 + k] && strchr("0123456789abcdef", v[16 + k]) != NULL);
+        CHECK(v && v[24] == '"');
+    }
     /* the port is the page's: a post to /line2 without port=2, or with it
      * escaped, changes nothing */
     {

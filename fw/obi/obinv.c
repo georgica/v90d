@@ -54,6 +54,7 @@ int page_fxo_tab;
 void (*page_side)(sbuf_t *b);
 const char *page_model;
 int page_theme;
+char page_mark[9];
 
 #define FLASH_DEV   "/dev/mtd6"         /* "flash0": the whole 16 MiB chip */
 #define FLASH_SIZE  0x1000000u

@@ -176,6 +176,10 @@ extern const char *page_model;
 /* the look the viewer chose with the switch in the header (its cookie,
  * httpd.c): 0 the browser's, 1 light, 2 dark; set before each page */
 extern int page_theme;
+/* a mark of the style sheet's text for its address (/ui.css?v=), so a
+ * browser that keeps it fetches a changed one at once; set by httpd_init,
+ * empty: the version stands in */
+extern char page_mark[9];
 /* The frame, laid out as a router's set-up pages: the name, the firmware
  * and the model at the top; a row of tabs, one per section; down the left
  * the lamps, the lines at a glance and the pages of this section, then
@@ -206,8 +210,9 @@ static inline void page_top(sbuf_t *b, const char *title, const char *head, int 
     sb_puts(b, head);
     sb_puts(b, "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n"
                "<title>" PAGE_NAME " "); sb_puts(b, title);
-    sb_puts(b, "</title>\n<link rel=\"stylesheet\" href=\"/ui.css?v=" V90D_VERSION "\">\n"
-               "<script src=\"/ui.js?v=" V90D_VERSION "\" defer></script>\n</head><body>\n"
+    sb_puts(b, "</title>\n<link rel=\"stylesheet\" href=\"/ui.css?v="); sb_puts(b, page_mark[0] ? page_mark : V90D_VERSION);
+    sb_puts(b, "\">\n<script src=\"/ui.js?v=" V90D_VERSION "\" defer></script>\n</head><body>\n");
+    sb_puts(b,
                "<div class=\"fr\"><header><h1>" PAGE_LOGO PAGE_NAME "<small>Dial-up Access Server &middot; v90d</small></h1>"
                "<p>Firmware Version: <b>" V90D_VERSION "</b>");
     if (!alone) {
