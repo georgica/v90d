@@ -742,7 +742,7 @@ static void glance(sbuf_t *b, const status_t *s, const char *name)
     static const char *const state[] = { "on hook", "ringing", "training", "connected", "hanging up" };
     sb_puts(b, "<div class=\"sl\"><span>"); sb_puts(b, name); sb_puts(b, "</span><span>");
     if (s->modulation && s->line == ST_LINE_CONNECTED) {
-        sb_puts(b, "<b>"); sb_fix1(b, (int32_t)(s->down_bps / 100u)); sb_puts(b, "k</b> ");
+        sb_puts(b, "<strong>"); sb_fix1(b, (int32_t)(s->down_bps / 100u)); sb_puts(b, "k</strong> ");
         sb_puts(b, name_of(mod_html, COUNT(mod_html), (long)s->modulation));
     } else sb_puts(b, state[(unsigned)s->line < COUNT(state) ? (unsigned)s->line : 0u]);
     sb_puts(b, "</span></div>");

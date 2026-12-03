@@ -71,7 +71,7 @@
     ".led i.gr{background:#5ee07a;border-color:#5ee07a;box-shadow:0 0 6px #5ee07a}" \
     ".led i.la{background:#f2b33d;border-color:#f2b33d;box-shadow:0 0 6px #f2b33d}" \
     ".sl{display:flex;justify-content:space-between;gap:8px;padding:6px 10px;border-top:1px solid #2a6584}" \
-    ".sl:first-child{border-top:0}.sl span:first-child{color:#a9c6d6}.sl b{color:#5ee07a}" \
+    ".sl:first-child{border-top:0}.sl span:first-child{color:#a9c6d6}.sl strong{color:#5ee07a}" \
     "aside a.rf{justify-content:center;margin:14px 12px 0;border:1px solid var(--hd);border-radius:3px;" \
     "background:var(--lk);color:#fff}aside a.rf:hover{background:#0a4f72}" \
     "main{flex:999 1 560px;min-width:0;padding:16px 18px 20px}" \
