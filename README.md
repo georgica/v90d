@@ -75,7 +75,8 @@ the stock firmware stays in the box, one click away.
   follows the box (both phone ports on an HT802, a single port on a one-port
   box), comes light or dark (the browser's choice, or the switch in its
   header), and fits a phone as well as a wide screen. See below.
-- A plain-text diagnostics page at **`/log`** (behind the same login): the
+- A **System Log** page under Status, and the same as a plain-text file at
+  **`/log`** (behind the same login, Download log on the page): the
   box's recent log and the kernel's, to read or save and attach to a bug
   report, so a board that misbehaves need not be opened for a serial console.
   Nothing leaves the box on its own; the owner chooses to share the file.

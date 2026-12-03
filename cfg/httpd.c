@@ -29,7 +29,7 @@
 #include "vpn.h"
 
 enum { HC_FREE = 0, HC_RECV, HC_BODY, HC_SEND, HC_LINGER };
-enum { V_ERROR = 0, V_HTML, V_JSON, V_CONFIG, V_HTML2, V_JSON2 /* port 2 */, V_CALLS, V_BBS, V_LOG, V_CALL_LOG, V_CALL_JSON };
+enum { V_ERROR = 0, V_HTML, V_JSON, V_CONFIG, V_HTML2, V_JSON2 /* port 2 */, V_CALLS, V_BBS, V_LOG, V_CALL_LOG, V_CALL_JSON, V_SYSLOG };
 enum { M_GET, M_HEAD, M_POST, M_OTHER };
 
 #define CRED_MAX (6 + CFG_SECRET_MAX)   /* "admin:" and the longest password */
@@ -191,6 +191,48 @@ static int call_query(const char *q, size_t n, int *port, uint32_t *number)
     return seen == 3;
 }
 
+/* GET /syslog: the log of /log in the frame of the pages, under Status. As
+ * much of its end as fits once escaped, from the start of a line, the
+ * newest at the bottom; the whole file is a click away (Download log). */
+static char syslog_raw[HTTPD_BODY_MAX];
+static int render_syslog(httpd_t *h, char *buf, size_t cap)
+{
+    static const char tail[] = "</pre></section>\n" PAGE_END;
+    sbuf_t b;
+    int n = 0;
+    size_t room, i, start, need = 0;
+
+    sb_init(&b, buf, cap);
+    page_top(&b, "system log", "", PAGE_TAB_SYSLOG, NULL);
+    sb_puts(&b, "<section><h2>System Log<a href=\"/log\" download=\"v90d-log.txt\">Download log</a></h2>\n"
+                "<p>The box's recent log and the kernel's, the newest at the bottom. To report a problem, "
+                "download it and attach the file: nothing leaves the box on its own.</p>\n<pre class=\"log\">");
+    if (h->diag) n = h->diag(h->diag_ctx, syslog_raw, sizeof syslog_raw);
+    if (n < 0) n = 0;
+    if (n > (int)sizeof syslog_raw - 1) n = (int)sizeof syslog_raw - 1;
+    room = b.len + sizeof tail + 40 < cap ? cap - b.len - sizeof tail - 40 : 0;
+    start = (size_t)n;
+    while (start > 0) {                 /* from the end back, while it fits */
+        unsigned char ch = (unsigned char)syslog_raw[start - 1];
+        size_t w = ch == '&' ? 5u : (ch == '<' || ch == '>') ? 4u : 1u;
+        if (need + w > room) break;
+        need += w;
+        start--;
+    }
+    while (start > 0 && start < (size_t)n && syslog_raw[start - 1] != '\n') start++;
+    for (i = start; i < (size_t)n; i++) {
+        unsigned char ch = (unsigned char)syslog_raw[i];
+        if (ch == '&') sb_puts(&b, "&amp;");
+        else if (ch == '<') sb_puts(&b, "&lt;");
+        else if (ch == '>') sb_puts(&b, "&gt;");
+        else if (ch == '\n' || ch == '\t' || (ch >= 32 && ch < 127)) sb_putc(&b, (char)ch);
+        else sb_putc(&b, '?');
+    }
+    if (!n) sb_puts(&b, h->diag ? "(the log is empty)" : "(this box keeps no log)");
+    sb_puts(&b, tail);
+    return b.ovf ? -1 : (int)b.len;
+}
+
 /* one of the status views, or with V_ERROR the plain answer for code */
 static void respond(httpd_t *h, httpd_conn_t *c, int code, int view, int head_only, uint32_t now)
 {
@@ -236,6 +278,9 @@ static void respond(httpd_t *h, httpd_conn_t *c, int code, int view, int head_on
         break;
     case V_CONFIG:
         finish(h, c, code, CT_TEXT, NULL, cfg_write(h->cfg, 0, body, HTTPD_BODY_MAX), head_only, now);
+        break;
+    case V_SYSLOG:
+        finish(h, c, code, CT_HTML, NULL, render_syslog(h, body, HTTPD_BODY_MAX), head_only, now);
         break;
     case V_LOG:
         if (h->diag)
@@ -1050,6 +1095,7 @@ static void handle(httpd_t *h, httpd_conn_t *c, size_t n, uint32_t now)
     }
     else if (plen == 7 && memcmp(uri, "/config", 7) == 0) view = V_CONFIG;
     else if (plen == 4 && memcmp(uri, "/log", 4) == 0) view = V_LOG;
+    else if (plen == 7 && memcmp(uri, "/syslog", 7) == 0) view = V_SYSLOG;
     else if (plen == 7 && memcmp(uri, "/logout", 7) == 0) {
         { int j = session_find(h, c->rx, n, now); if (j >= 0) h->sess[j].on = 0; }
         respond_text(h, c, 303, "Location: /\r\nSet-Cookie: sid=; Path=/; Max-Age=0\r\n", NULL, head_only, now);
@@ -1086,7 +1132,7 @@ static void handle(httpd_t *h, httpd_conn_t *c, size_t n, uint32_t now)
      * the box by its address, not by a host name: a name can be pointed at the
      * box by a hostile page (DNS rebinding) to read them from a browser on the
      * LAN. */
-    if ((view == V_CONFIG || view == V_LOG) && !h->cfg->admin_password[0] && !host_is_address(c->rx, n)) {
+    if ((view == V_CONFIG || view == V_LOG || view == V_SYSLOG) && !h->cfg->admin_password[0] && !host_is_address(c->rx, n)) {
         respond_text(h, c, 403, NULL, BY_ADDRESS, head_only, now);
         return;
     }
