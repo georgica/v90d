@@ -44,9 +44,9 @@
     "@media(prefers-color-scheme:dark){:root:not([data-theme=light]){" PAGE_DARK "}}" \
     ":root[data-theme=dark]{color-scheme:dark;" PAGE_DARK "}:root[data-theme=light]{color-scheme:light}" \
     "*{box-sizing:border-box}" \
-    "body{margin:0;padding:16px 12px 24px;background:var(--bg);color:var(--fg);font:13px/1.5 Arial,Helvetica,sans-serif}" \
+    "body{margin:0;padding:16px 2vw 24px;background:var(--bg);color:var(--fg);font:13px/1.5 Arial,Helvetica,sans-serif}" \
     "a{color:var(--lk)}" \
-    ".fr{max-width:1100px;margin:0 auto;background:var(--pn);border:1px solid var(--ln)}" \
+    ".fr{max-width:1600px;margin:0 auto;background:var(--pn);border:1px solid var(--ln)}" \
     "header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 16px;" \
     "padding:10px 18px;border-bottom:1px solid var(--ln)}" \
     "h1{margin:0;display:grid;grid-template-columns:auto auto;column-gap:12px;align-items:center;" \
@@ -60,7 +60,7 @@
     "nav.tb a:hover{background:#1f6a8f}" \
     "nav.tb .on,nav.tb b{background:var(--pn);color:var(--fg)}" \
     ".cols{display:flex;flex-wrap:wrap}" \
-    "aside{flex:1 1 200px;max-width:240px;background:var(--hd);padding:14px 0 18px}" \
+    "aside{flex:0 0 240px;background:var(--hd);padding:14px 0 18px}" \
     "aside p{margin:0;padding:4px 14px 8px;font-size:10px;font-weight:700;letter-spacing:.12em;" \
     "text-transform:uppercase;color:#8fb3c6}" \
     "aside a,aside b{display:flex;align-items:center;min-height:40px;padding:0 14px;font-size:12px;" \
@@ -95,7 +95,7 @@
     "table{border-collapse:collapse;width:100%}" \
     "th,td{padding:5px 14px;text-align:left;vertical-align:top;border-top:1px solid var(--sf)}" \
     "tr:first-child>*{border-top:0}" \
-    "th{width:36%;text-align:right;color:var(--lb)}" \
+    "th{width:36%;width:min(36%,260px);text-align:right;color:var(--lb)}" \
     "th:after{content:':'}" \
     "td{font-variant-numeric:tabular-nums}" \
     ".x{overflow-x:auto}.x th{width:auto;text-align:left;white-space:nowrap;background:var(--sf);" \
@@ -128,15 +128,26 @@
     "label{margin-right:14px;white-space:nowrap}" \
     "p{margin:0 0 16px}section>p{margin:10px 14px;color:var(--mu)}" \
     "main>p{padding:10px 14px;background:var(--sf);border:1px solid var(--ln);border-left:4px solid var(--ac)}" \
-    ".lg{max-width:440px;margin:6vh auto}" \
+    ".lg{max-width:440px;margin:6vh auto}.lg section{border:0;background:none}" \
+    ".lg h2{padding:0 0 10px;font-size:20px;color:var(--fg);background:none}.lg section>p{margin:0 0 14px}" \
+    ".lg table th{width:120px}.lg section>p.act{margin:14px 0 0;padding:0;background:none;border:0;text-align:right}" \
     "section>p.err{color:var(--er);font-weight:700}" \
     "section>p.act,section>form>p.act{margin:0;padding:12px 14px 14px;background:var(--sf);" \
     "border-top:1px solid var(--ln);text-align:center}" \
     "footer{padding:10px 18px;font-size:11px;color:var(--mu);background:var(--sf);" \
     "border-top:1px solid var(--ln);text-align:center}" \
-    "@media(max-width:640px){body{padding:0}aside{max-width:none}aside nav{display:flex;flex-wrap:wrap}" \
-    "aside a,aside b{border-left:0;border-bottom:3px solid transparent}aside b{border-bottom-color:var(--ac)}" \
-    "th{text-align:left}}"
+    "@media(max-width:900px){aside{flex-basis:200px}.g{grid-template-columns:minmax(0,1fr)}}" \
+    "@media(max-width:640px){body{padding:0}.fr{border:0}header{padding:8px 12px}" \
+    "header p{width:100%;text-align:left}h1{font-size:19px}" \
+    "nav.tb{flex-wrap:nowrap;overflow-x:auto}nav.tb a,nav.tb b{flex:0 0 auto;min-width:0;padding:0 14px;white-space:nowrap}" \
+    ".cols{display:block}aside{max-width:none;padding:10px 0 8px}aside [role=img],aside>p,aside a.rf{display:none}" \
+    "aside .pn{display:flex;flex-wrap:wrap;margin:0 12px 8px}.sl{flex:1 1 auto;border-top:0;border-left:1px solid #2a6584}" \
+    ".sl:first-child{border-left:0}aside nav{display:flex;gap:6px;overflow-x:auto;padding:0 12px}" \
+    "aside a,aside b{flex:0 0 auto;min-height:36px;white-space:nowrap;border:1px solid #2a6584;border-radius:3px}" \
+    "aside b{border-color:var(--ac)}main{padding:12px}.bb{margin:0 -12px -12px}" \
+    "section>table th,section>table td{display:block;width:auto;text-align:left}" \
+    "section>table th{padding-bottom:0}section>table td{border-top:0;padding-top:2px}" \
+    "input[type=text],input[type=password],input[type=number],select{width:100%}.lg{margin:16px auto}}"
 
 /* The head and the frame down to the open <main>. title: after the name in
  * <title>; head: more lines for <head>; active: the tab of this page (the
