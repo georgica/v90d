@@ -33,14 +33,14 @@
  * the header does (page_theme) */
 #define PAGE_DARK \
     "--bg:#0b1115;--pn:#131c22;--fg:#e3e9ed;--mu:#9fb0bb;--lb:#b9c7d0;--ln:#26343d;--sf:#1a252c;" \
-    "--hd:#08293a;--tb:#0f3a50;--lk:#7cc4e8;--ok:#2f9e4f;--er:#ff7b6b;--id:#56636c"
+    "--hd:#08293a;--tb:#0f3a50;--lk:#7cc4e8;--ok:#2f9e4f;--er:#ff7b6b;--id:#56636c;--bt:#1f6a8f"
 
 /* The style sheet, served at /ui.css (httpd.c): one copy in the browser's
  * cache for all the pages, which stay small */
 #define PAGE_STYLE \
     ":root{color-scheme:light dark;--bg:#e9ecef;--pn:#fff;--fg:#141d23;--mu:#4a5760;--lb:#33414b;" \
     "--ln:#c8cfd5;--sf:#e3e7ea;--hd:#0b3a52;--tb:#154d6a;--sd:#d8e6ee;--ac:#f2b33d;--lk:#0b5c84;" \
-    "--ok:#1e7b34;--er:#b3261e;--id:#6b7780}" \
+    "--ok:#1e7b34;--er:#b3261e;--id:#6b7780;--bt:#0b5c84}" \
     "@media(prefers-color-scheme:dark){:root:not([data-theme=light]){" PAGE_DARK "}}" \
     ":root[data-theme=dark]{color-scheme:dark;" PAGE_DARK "}:root[data-theme=light]{color-scheme:light}" \
     "*{box-sizing:border-box}" \
@@ -78,7 +78,7 @@
     ".sl{display:flex;justify-content:space-between;gap:8px;padding:6px 10px;border-top:1px solid #2a6584}" \
     ".sl:first-child{border-top:0}.sl span:first-child{color:#a9c6d6}.sl strong{color:#5ee07a}" \
     "aside a.rf{justify-content:center;margin:14px 12px 0;border:1px solid var(--hd);border-radius:3px;" \
-    "background:var(--lk);color:#fff}aside a.rf:hover{background:#0a4f72}" \
+    "background:var(--bt);color:#fff}aside a.rf:hover{background:#0a4f72}" \
     "main{flex:999 1 560px;min-width:0;padding:16px 18px 20px}" \
     "template{display:none}" \
     "input.def{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}" \
@@ -104,7 +104,7 @@
     ".sw{margin:0 0 12px}.sw a,.sw b{display:inline-flex;align-items:center;min-height:36px;padding:0 14px;" \
     "border:1px solid #7d8a94;border-radius:3px;background:var(--sf);color:var(--fg);font-weight:700;" \
     "font-size:12px;text-decoration:none}" \
-    ".sw b{background:var(--lk);border-color:var(--lk);color:#fff}" \
+    ".sw b{background:var(--bt);border-color:var(--bt);color:#fff}" \
     ".pg{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:4px 14px 14px;margin:0}" \
     ".pg a,.pg b{min-width:36px;justify-content:center}.pg span{color:var(--mu)}" \
     ".t{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px}" \
@@ -122,7 +122,7 @@
     ".sum{margin:8px 0 0;font-size:18px;font-weight:700;color:var(--fg)}" \
     "input,select{font:inherit;color:var(--fg);background:var(--pn);border:1px solid #7d8a94;" \
     "border-radius:2px;padding:5px 8px;max-width:100%}" \
-    "input[type=submit]{min-height:40px;padding:0 24px;font-weight:700;background:var(--lk);" \
+    "input[type=submit]{min-height:40px;padding:0 24px;font-weight:700;background:var(--bt);" \
     "border-color:var(--hd);color:#fff;cursor:pointer}" \
     "small{display:block;margin-top:2px;color:var(--mu)}" \
     "label{margin-right:14px;white-space:nowrap}" \
@@ -147,7 +147,7 @@
     "aside b{border-color:var(--ac)}main{padding:12px}.bb{margin:0 -12px -12px}" \
     "section>table th,section>table td{display:block;width:auto;text-align:left}" \
     "section>table th{padding-bottom:0}section>table td{border-top:0;padding-top:2px}" \
-    "input[type=text],input[type=password],input[type=number],select{width:100%}.lg{margin:16px auto}}"
+    "input[type=text],input[type=password],input[type=number],select{width:100%}.lg{margin:16px auto}aside .pn[role=img]{display:none}}"
 
 /* The head and the frame down to the open <main>. title: after the name in
  * <title>; head: more lines for <head>; active: the tab of this page (the
