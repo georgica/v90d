@@ -465,15 +465,15 @@ int status_render_bbs(status_bbs_rows rows, void *ctx, const char *query, size_t
     ".ov{position:fixed;top:0;right:0;bottom:0;left:0;z-index:20;padding:5vh 16px;" \
     "background:rgba(10,14,22,.6);overflow:auto}" \
     ".pop{max-width:760px;margin:0 auto;background:var(--pn);border:1px solid var(--ln);" \
-    "border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,.4);overflow:hidden}" \
+    "border-radius:2px;box-shadow:0 12px 40px rgba(0,0,0,.4);overflow:hidden}" \
     ".pop textarea{display:block;width:100%;height:60vh;padding:12px 14px;border:0;resize:vertical;" \
     "background:var(--pn);color:var(--fg);font:13px/1.5 ui-monospace,monospace;white-space:pre}" \
     ".pop p{display:flex;justify-content:flex-end;align-items:center;gap:10px;margin:0;" \
     "padding:12px 14px;border-top:1px solid var(--ln)}" \
     ".pop p span{margin-right:auto;color:var(--mu)}" \
     ".pop input[type=button]{padding:9px 26px;font-weight:700;letter-spacing:.08em;" \
-    "text-transform:uppercase;background:var(--ac);border:1px solid var(--ac);color:#1f2a44;cursor:pointer}" \
-    ".pop input.no[type=button]{background:var(--lb);border-color:var(--ln);color:var(--fg)}" \
+    "text-transform:uppercase;background:var(--lk);border:1px solid var(--hd);color:#fff;cursor:pointer}" \
+    ".pop input.no[type=button]{background:var(--sf);border-color:#7d8a94;color:var(--fg)}" \
     "</style>\n"
 
 int status_render_calls(const status_t *const ports[2], char *buf, size_t cap)
