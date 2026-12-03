@@ -143,6 +143,26 @@ static void fixture(void)
 
 /* ---- tests ----------------------------------------------------------------- */
 
+/* a log with markup in it, and one far longer than a page */
+static int diag_markup(void *ctx, char *buf, size_t cap)
+{
+    const char *s = "<script>x</script> & \"q\"\nlast line\n";
+    size_t len = strlen(s);
+    (void)ctx;
+    if (len > cap - 1) len = cap - 1;
+    memcpy(buf, s, len);
+    buf[len] = 0;
+    return (int)len;
+}
+static int diag_long(void *ctx, char *buf, size_t cap)
+{
+    size_t len = 0;
+    unsigned i = 0;
+    (void)ctx;
+    while (len + 40 < cap) len += (size_t)snprintf(buf + len, cap - len, "line %05u <&> padding padding\n", i++);
+    return (int)len;
+}
+
 static int diag_stub(void *ctx, char *buf, size_t cap)
 {
     const char *s = "DIAGTEST line one\nDIAGTEST line two\n";
@@ -215,6 +235,24 @@ static void test_views(void)
     CHECK(strstr(resp, "\r\nContent-Type: text/plain; charset=us-ascii\r\n") != NULL);
     CHECK_EQ_I(r.clen, (int)strlen("DIAGTEST line one\nDIAGTEST line two\n"));
     CHECK(strstr(resp, "DIAGTEST line one\nDIAGTEST line two\n") != NULL);
+    /* /syslog: the same log in the frame of the pages, under Status, with
+     * the way to the whole file; its markup shown, not run */
+    len = exchange("GET /syslog HTTP/1.0\r\n\r\n", resp, sizeof resp);
+    CHECK(parse_resp(resp, len, &r) && r.code == 200 && strstr(resp, "Content-Type: text/html") != NULL);
+    CHECK(strstr(resp, "<title>V.9x-OS system log</title>") != NULL);
+    CHECK(strstr(resp, "<p>Status</p><nav><a href=\"/\">Lines</a><a href=\"/calls\">Call Log</a><b>System Log</b></nav>") != NULL);
+    CHECK(strstr(resp, "<a href=\"/log\" download=\"v90d-log.txt\">Download log</a>") != NULL);
+    CHECK(strstr(resp, "<pre class=\"log\">DIAGTEST line one\nDIAGTEST line two\n</pre>") != NULL);
+    httpd_on_diag(&H, diag_markup, NULL);
+    len = exchange("GET /syslog HTTP/1.0\r\n\r\n", resp, sizeof resp);
+    CHECK(strstr(resp, "&lt;script&gt;x&lt;/script&gt; &amp; \"q\"\nlast line\n</pre>") != NULL && strstr(resp, "<script>x") == NULL);
+    /* a log longer than a page: its end, from the start of a line */
+    httpd_on_diag(&H, diag_long, NULL);
+    len = exchange("GET /syslog HTTP/1.0\r\n\r\n", resp, sizeof resp);
+    CHECK(parse_resp(resp, len, &r) && r.code == 200 && strstr(resp, "</html>") != NULL);
+    CHECK(strstr(resp, "<pre class=\"log\">line ") != NULL && strstr(resp, "line 00000 ") == NULL);
+    CHECK(strstr(resp, " padding padding\n</pre>") != NULL);
+    httpd_on_diag(&H, diag_stub, NULL);
     httpd_on_diag(&H, NULL, NULL);
 
     /* The stock firmware of the box sent browsers from / to /cgi-bin/login
@@ -261,7 +299,7 @@ static void test_views(void)
     CHECK_EQ_I(code_of("GET /status.json?pretty=1&x=/../ HTTP/1.0\r\n\r\n"), 200);
     CHECK_EQ_I(code_of("GET /? HTTP/1.0\r\n\r\n"), 200);
     CHECK_EQ_I(code_of("GET /config?x HTTP/1.0\r\nX-Bin: \xff\xfe\r\n\r\n"), 200);
-    CHECK_EQ_I(H.stats.ok, 16);     /* the two GET /log above are in this count */
+    CHECK_EQ_I(H.stats.ok, 19);     /* the two GET /log and three GET /syslog above are in this count */
 }
 
 static void test_refusals(void)
@@ -1341,6 +1379,7 @@ static void test_settings_origin(void)
     CHECK_EQ_I(code_of("GET /settings HTTP/1.1\r\nHost: evil.example\r\n\r\n"), 403);
     CHECK_EQ_I(code_of("GET /config HTTP/1.1\r\nHost: evil.example\r\n\r\n"), 403);
     CHECK_EQ_I(code_of("GET /log HTTP/1.1\r\nHost: evil.example\r\n\r\n"), 403);     /* same gate as /config */
+    CHECK_EQ_I(code_of("GET /syslog HTTP/1.1\r\nHost: evil.example\r\n\r\n"), 403);  /* and its page */
     CHECK_EQ_I(code_of("GET /settings HTTP/1.1\r\nHost: 10.0.0.7:8080\r\n\r\n"), 200);
     CHECK_EQ_I(code_of("GET /config HTTP/1.1\r\nHost: 10.0.0.7\r\n\r\n"), 200);
     CHECK_EQ_I(code_of("GET /log HTTP/1.1\r\nHost: 10.0.0.7\r\n\r\n"), 200);

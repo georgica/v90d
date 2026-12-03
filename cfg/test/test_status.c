@@ -180,8 +180,8 @@ static void test_idle(void)
         CHECK(a != NULL && strncmp(a, "href=\"/ui.css?v=", 16) == 0);    /* first the style sheet */
         for (; a; a = strstr(a + 5, "href=")) { CHECK(a[6] == '/' && a[7] != '/'); n_links++; }
         /* the style sheet, Logout, the two looks not in use, the six tabs,
-         * Call Log and Refresh down the side, Full log, the two buttons */
-        CHECK_EQ_I(n_links, 15);
+         * Call Log, System Log and Refresh down the side, Full log, the two buttons */
+        CHECK_EQ_I(n_links, 16);
     }
     CHECK(has(html, "<meta http-equiv=\"refresh\" content=\"5\">"));
     /* the look: the router's frame, the line in a box with its state in
@@ -190,7 +190,7 @@ static void test_idle(void)
     CHECK(has(html, "<nav class=\"tb\"><a class=\"on\" href=\"/\">Status</a><a href=\"/line\">Phone Lines</a>"
                     "<a href=\"/modem\">Modem</a><a href=\"/users\">Users</a><a href=\"/bbs\">Services</a>"
                     "<a href=\"/network\">Administration</a></nav>"));
-    CHECK(has(html, "<aside><p>Status</p><nav><b>Lines</b><a href=\"/calls\">Call Log</a></nav>"
+    CHECK(has(html, "<aside><p>Status</p><nav><b>Lines</b><a href=\"/calls\">Call Log</a><a href=\"/syslog\">System Log</a></nav>"
                     "<a class=\"rf\" href=\"/\">Refresh</a></aside><main>"));
     CHECK(has(html, "<title>V.9x-OS status</title>"));
     CHECK(has(html, "<h1>" PAGE_LOGO "V.9x-OS<small>Dial-up Access Server &middot; v90d</small></h1>"));

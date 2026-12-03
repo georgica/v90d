@@ -212,7 +212,11 @@ static void start(int k, uint32_t now, int op)
     if (dir.n >= 1000) snprintf(t->items_hint, sizeof t->items_hint, "%d,%03d boards to dial", dir.n / 1000, dir.n % 1000);
     else snprintf(t->items_hint, sizeof t->items_hint, "%d boards to dial", dir.n);
     c.ctx = t;
-    c.title = "NETSTALGIA ONLINE";
+    c.title = "V.9X-OS DIAL-UP";
+    c.mark = "V.9X-OS";
+    c.tagline[0] = "D I A L - U P";
+    c.tagline[1] = "your own access server";
+    c.name = "V.9x-OS";
     c.dialed = t->dialed; c.connect = t->connect; c.node = t->node; c.speed = t->speed; c.user = t->user;
     c.hello[0] = t->hello;
     c.items[0] = (tmenu_item){ '1', "Start PPP", "the Internet", TM_PPP };

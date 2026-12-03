@@ -3856,3 +3856,17 @@ not looked into.
   Connect in each call's log.
 - Tests: all 44 host groups pass; the HT802, HT801, HT813 and OBi200 files
   build.
+
+## 0.17.1: Status > System Log, and the terminal menu as V.9x-OS
+
+- **Status > System Log** (`/syslog`): the log of `/log` in the frame of the
+  pages, its end that fits (escaped, from the start of a line, the newest
+  at the bottom), with Download log for the whole file. `/log` was a file
+  nothing linked to. Behind the same login and Host gate as `/log`.
+- **The terminal menu** (the screens a terminal program gets) says V.9x-OS:
+  the wordmark under the planet, "D I A L - U P" and "your own access
+  server" under it, the bars' title "V.9X-OS DIAL-UP", "Welcome to V.9x-OS"
+  and "Thanks for calling V.9x-OS". The menu (term/) is shared with
+  Netstalgia's nsdiald, so these are settings of `tmenu_cfg` (`mark`,
+  `tagline`, `name`) whose defaults keep Netstalgia's screens as they were;
+  the wordmark takes V, X, O, 9, "." and "-" as well (`tart_wordmark_text`).

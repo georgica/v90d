@@ -132,6 +132,8 @@
     ".lg h2{padding:0 0 10px;font-size:20px;color:var(--fg);background:none}.lg section>p{margin:0 0 14px}" \
     ".lg table th{width:120px}.lg section>p.act{margin:14px 0 0;padding:0;background:none;border:0;text-align:right}" \
     "section>p.err{color:var(--er);font-weight:700}" \
+    "pre.log{margin:0;padding:10px 14px;max-height:70vh;overflow:auto;font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;" \
+    "white-space:pre;background:var(--sf);border-top:1px solid var(--ln)}" \
     "section>p.act,section>form>p.act{margin:0;padding:12px 14px 14px;background:var(--sf);" \
     "border-top:1px solid var(--ln);text-align:center}" \
     "footer{padding:10px 18px;font-size:11px;color:var(--mu);background:var(--sf);" \
@@ -160,6 +162,7 @@
 #define PAGE_TAB_SERVICES 10
 #define PAGE_TAB_FXO 11
 #define PAGE_TAB_RADIUS 12
+#define PAGE_TAB_SYSLOG 13
 /* The Dreamcast tab is shown only while a port has that service. Whoever
  * knows the settings says so before a page is made (the settings pages by
  * themselves, the server for the others); defined in status.c. */
@@ -193,10 +196,11 @@ static inline void page_top(sbuf_t *b, const char *title, const char *head, int 
         { "/network", "Network" }, { "/system", "System" }, { "/firmware", "Firmware" },
         { "/calls", "Call Log" }, { "/dreamcast", "Consoles" }, { "/bbs", "BBS" },
         { "/services", "Numbers" }, { "/dialout", "Modem (FXO)" }, { "/radius", "RADIUS" },
+        { "/syslog", "System Log" },
     };
     /* the sections and their pages, in the order they are shown; -1 ends a section */
     static const struct { const char *label; signed char tab[4]; } sections[] = {
-        { "Status",         { 0, 7, -1 } },
+        { "Status",         { 0, 7, PAGE_TAB_SYSLOG, -1 } },
         { "Phone Lines",    { 1, PAGE_TAB_FXO, -1 } },
         { "Modem",          { 2, -1 } },
         { "Users",          { 3, PAGE_TAB_RADIUS, -1 } },
