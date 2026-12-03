@@ -391,7 +391,7 @@ static int on_save(void *ctx, const cfg_t *n)
 }
 
 static const char *const tel_name[] = { "answered", "busy", "wrong number", "abandoned", "line dropped", "session limit", "idle timeout" };
-static const char *const mod_name[] = { "no carrier", "V.90", "V.34", "V.32bis", "V.22bis", "V.22", "V.21", "V.92", "Bell 103", "Bell 212A" };
+static const char *const mod_name[] = { "no carrier", "V.90", "V.34", "V.32bis", "V.22bis", "V.22", "V.21", "V.92", "Bell 103", "Bell 212A", "x2", "K56flex", "V.23", "HST" };
 
 /* each PPP control packet of a call, at debug level (set the log level to
  * debug to see a call's LCP, authentication, IPCP and CCP exchange) */

@@ -187,6 +187,11 @@ void dce_init(dce_t *d, const dce_cfg_t *cfg)
         d->end_reason = DCE_END_NO_CARRIER;
         return;
     }
+    /* HST (answering): the modem offers it only to an MNP endpoint linked
+     * before the first sample (libv90modem docs/error-control.md). A link
+     * the library refuses (MNP off) leaves the call as without HST. */
+    if ((cfg->modulations & V90M_MOD_HST) && !cfg->originate && d->cfg.v42.mnp.enable)
+        (void)v90m_ec_link_hst(d->v42, d->modem);
 
     ppp_setup(d);
 }
@@ -467,7 +472,7 @@ static void v42_start(dce_t *d, int odp_bypass)
         /* octets as they are: straight to start-stop, as below */
         vc.detect = 1; vc.fallback = 1; vc.t400_ms = 1;
         vc.lapm.v42bis_tx = 0; vc.lapm.v42bis_rx = 0; vc.lapm.v44_tx = 0; vc.lapm.v44_rx = 0;
-    } else if (d->modulation == V90M_CONN_V21 || d->modulation == V90M_CONN_BELL103) {
+    } else if (d->modulation == V90M_CONN_V21 || d->modulation == V90M_CONN_BELL103 || d->modulation == V90M_CONN_V23) {
         /* No error control at 300 bit/s FSK: the modem delivers characters,
          * not the bit-transparent stream LAPM needs. v42ec has no "start in
          * start-stop mode" switch; the shortest detection phase does it. */
@@ -481,6 +486,8 @@ static void v42_start(dce_t *d, int odp_bypass)
         vc.t400_ms = ODP_BYPASS_MS;
     }
     v90m_ec_reset(d->v42, &vc);
+    /* MNP times its frames from the line's rates (LAPM ignores them) */
+    v90m_ec_set_rates(d->v42, (int)txr, (int)rxr);
     d->v42_on = 1;
     ppp_setup(d);
 }
@@ -661,13 +668,16 @@ static int after_sample(dce_t *d)
     }
     if (d->state != DCE_TRAINING && ms.connected
         && (ms.tx_bps != d->bitrate || (moving_mod(d, &ms) && (int)ms.modulation != d->modulation)
-            || (moving_mod(d, &ms) && ms.modulation == V90M_CONN_V92 && ms.rx_bps != d->rx_bitrate))) {
+            || (moving_mod(d, &ms) && (ms.modulation == V90M_CONN_V92 || ms.modulation == V90M_CONN_HST)
+                && ms.rx_bps != d->rx_bitrate))) {
         /* a rate renegotiation (with V.92 it may change the upstream rate
          * alone: CPd carries both, V.92 9.8); or a retrain after which the
-         * caller chose the other upstream (V.92 PCM or V.90's V.34, 9.3) */
+         * caller chose the other upstream (V.92 PCM or V.90's V.34, 9.3);
+         * HST: a channel reversal or a back channel's new rate */
         if (moving_mod(d, &ms)) d->modulation = (int)ms.modulation;
         d->bitrate = ms.tx_bps;
         d->rx_bitrate = ms.rx_bps;
+        if (d->v42_on && ms.tx_bps > 0 && ms.rx_bps > 0) v90m_ec_set_rates(d->v42, ms.tx_bps, ms.rx_bps);
     }
     if (d->state == DCE_TRAINING && ms.connected) {
         d->modulation = (int)ms.modulation;

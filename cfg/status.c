@@ -16,8 +16,8 @@ char page_mark[9];          /* page.h; httpd_init */
 
 /* names: machine form for JSON, display form for HTML */
 static const char *const line_names[]  = { "idle", "ringing", "negotiating", "connected", "hanging up" };
-static const char *const mod_json[]    = { "none", "v90", "v34", "v32bis", "v22bis", "v22", "v21", "v92", "bell103", "bell212a", "x2", "k56flex" };
-static const char *const mod_html[]    = { "none", "V.90", "V.34", "V.32bis", "V.22bis", "V.22", "V.21", "V.92", "Bell 103", "Bell 212A", "x2", "K56flex" };
+static const char *const mod_json[]    = { "none", "v90", "v34", "v32bis", "v22bis", "v22", "v21", "v92", "bell103", "bell212a", "x2", "k56flex", "v23", "hst" };
+static const char *const mod_html[]    = { "none", "V.90", "V.34", "V.32bis", "V.22bis", "V.22", "V.21", "V.92", "Bell 103", "Bell 212A", "x2", "K56flex", "V.23", "HST" };
 static const char *const v42_json[]    = { "off", "detect", "lapm", "async" };
 static const char *const v42_html[]    = { "off", "detecting", "LAPM", "async fallback" };
 static const char *const ppp_names[]   = { "dead", "establish", "authenticate", "network",
@@ -489,7 +489,7 @@ static const char *known(const char *name) { return name ? name : "unknown"; }
 static void offered_list(sbuf_t *b, uint32_t offered, int json)
 {
     static const st_mod_t order[] = { ST_MOD_V92, ST_MOD_V90, ST_MOD_X2, ST_MOD_K56FLEX, ST_MOD_V34, ST_MOD_V32BIS,
-                                      ST_MOD_V22BIS, ST_MOD_V22, ST_MOD_BELL212A, ST_MOD_V21, ST_MOD_BELL103 };
+                                      ST_MOD_HST, ST_MOD_V22BIS, ST_MOD_V22, ST_MOD_BELL212A, ST_MOD_V23, ST_MOD_V21, ST_MOD_BELL103 };
     int i, n = 0;
     for (i = 0; i < COUNT(order); i++) {
         if (!(offered & (1u << order[i]))) continue;

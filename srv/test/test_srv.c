@@ -2338,6 +2338,50 @@ static void test_heavy_guard(void)
     hang_up();
 }
 
+
+/* the Modem page's older modulations and error control (0.17.2): Bell 103
+ * and 212A each on their own switch, V.23 and HST off unless turned on, MNP
+ * for a caller's LR, and HST with MNP on for the call */
+static void mods_call(const cfg_t *c)
+{
+    line_init();
+    srv_init(&S, c, 31, lan_rx, NULL);
+    srv_set_clock(&S, 1000000000u);
+    run_ms(300);
+    place_call("5551234", 9000);
+}
+static void test_legacy_mods(void)
+{
+    cfg_t c;
+    base_cfg(&c);
+    /* the defaults: Bell 103 and 212A on, as they always were; V.23, HST, MNP off */
+    mods_call(&c);
+    CHECK_EQ_I(S.tel.state, TEL_ANSWERED);
+    CHECK((S.dce.cfg.modulations & V90M_MOD_BELL103) != 0);
+    CHECK((S.dce.cfg.modulations & V90M_MOD_BELL212A) != 0);
+    CHECK_EQ_I((int)(S.dce.cfg.modulations & (V90M_MOD_V23 | V90M_MOD_HST)), 0);
+    CHECK_EQ_I(S.dce.cfg.v42.mnp.enable, 0);
+    hang_up();
+    /* each switch on its own */
+    c.bell103 = 0; c.bell212a = 0; c.v23 = 1; c.mnp = 1;
+    mods_call(&c);
+    CHECK_EQ_I((int)(S.dce.cfg.modulations & (V90M_MOD_BELL103 | V90M_MOD_BELL212A)), 0);
+    CHECK((S.dce.cfg.modulations & V90M_MOD_V23) != 0);
+    CHECK_EQ_I((int)(S.dce.cfg.modulations & V90M_MOD_HST), 0);
+    CHECK_EQ_I(S.dce.cfg.v42.mnp.enable, 1);
+    hang_up();
+    /* HST: offered, with MNP on for the call even with mnp = off */
+    c.v23 = 0; c.mnp = 0; c.hst = 1;
+    mods_call(&c);
+    CHECK((S.dce.cfg.modulations & V90M_MOD_HST) != 0);
+    CHECK_EQ_I(S.dce.cfg.v42.mnp.enable, 1);
+    hang_up();
+    /* Bell 212A rides on V.22: without V.22 / V.22bis it is not offered */
+    c.hst = 0; c.bell212a = 1; c.modulations = CFG_MOD_V21;
+    mods_call(&c);
+    CHECK_EQ_I((int)(S.dce.cfg.modulations & V90M_MOD_BELL212A), 0);
+    hang_up();
+}
 /* a WebTV port ([line] service = webtv, srv.h srv_webtv): every call is the
  * box's, whatever it dials: any PAP login, no encryption or menu; its three
  * numbers answer at once, the toll-free one at V.34 at most */
@@ -2500,6 +2544,7 @@ int main(void)
 {
     test_lin_scale();
     test_webtv();
+    test_legacy_mods();
     test_svc_list();
     test_line_dev();
     test_level();
