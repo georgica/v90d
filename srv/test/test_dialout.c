@@ -125,6 +125,7 @@ static void test_connect_and_data(void)
     CHECK(strstr(host, "CONNECT ") != NULL);
     CHECK_EQ_I(dialout_dcd(&D), 1);
     CHECK_EQ_I(D.ds.modulation, V90M_CONN_V34);
+    CHECK(strstr(host, "/V34\r\n") != NULL);             /* \V1, the default: the long form */
     /* data both ways; what the far DTE made of the training is not data */
     run(MS(500), 0);
     while (v14_read(&dte, far, sizeof far) > 0) ;
@@ -148,9 +149,10 @@ static void test_connect_and_data(void)
     CHECK_EQ_I(dialout_dcd(&D), 1);
     /* back on line, and again out */
     host_n = 0; host[0] = 0;
-    say("ATO\r");
+    say("AT\\V0O\r");                                      /* \V0: the rate alone */
     CHECK_EQ_I(D.state, DIALOUT_ONLINE);
     CHECK(strstr(host, "CONNECT") != NULL);
+    CHECK(strchr(host, '/') == NULL);
     /* "+++" inside the data is data */
     say("a+++b");
     run(MS(1500), 0);

@@ -390,9 +390,13 @@ The commands:
 | `ATE`, `ATV`, `ATQ`, `ATZ`, `AT&F`, `AT&D`, `ATI`, `A/` | as on any Hayes modem |
 | `ATSn=v`, `ATSn?` | S0 rings to answer, S7 seconds to connect (50), S8 the comma (2), S12 the guard time |
 | `ATI6` | the call, this one or the last, as a US Robotics modem's link diagnostics: characters, octets and V.42 blocks each way, blocks resent, retrains, the modulation, protocol and compression, both rates (`Speed 49333/31200`, from / to the far end), SNR, how long, and why it ended |
+| `AT\V1`, `AT\V0` | the `CONNECT` line: `\V1` (the default) the single-line form, `CONNECT 49333/ARQ/V90/LAPM/V42BIS`; `\V0` the rate alone, `CONNECT 49333` |
 
-V.42 and V.42bis are used when the far end has them, and `CONNECT` gives
-the rate. Results so far are in [BOARDS.md](BOARDS.md) (the HT813): V.90
+V.42 and V.42bis are used when the far end has them. `CONNECT` gives the
+rate from the far end, then (with `\V1`) `/ARQ` when V.42 is up, the
+modulation (`V90`, `V34`, `V32`, `V22BIS`, ...), and `/LAPM` with
+`/V42BIS` or `/V44` when compression is on; a call without error
+control reads `CONNECT 19200/V34`. Results so far are in [BOARDS.md](BOARDS.md) (the HT813): V.90
 at about 40 000 bit/s down when dialling v90d on another box.
 
 ## What it is made of

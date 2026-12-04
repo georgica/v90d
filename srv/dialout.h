@@ -16,7 +16,9 @@
  * (V.250's modulation selection: that one and those below it, as far as
  * the base configuration allows; +MS? tells; the default is V34: see
  * dialout.c, defaults). "+++" with a guard time of S12
- * fiftieths of a second either side goes from data back to commands. With
+ * fiftieths of a second either side goes from data back to commands. \V1
+ * (the default) gives the single-line "CONNECT 49333/ARQ/V90/LAPM/V42BIS"
+ * (no ARQ and LAPM without V.42), \V0 "CONNECT 49333" alone. With
  * &D2 (the default) the host dropping DTR hangs up; &D0 ignores it.
  *
  * The calling modem offers what the owner's base configuration allows
@@ -72,6 +74,7 @@ typedef struct {
     size_t      cmd_n;
     int         at;             /* 0 nothing, 1 'A' seen, 2 "AT" (or "A/") */
     int         echo, verbose, quiet, dtr_mode;
+    int         detail;         /* AT\V: 1 the long CONNECT (modulation, V.42), 0 the rate alone */
     uint8_t     s[40];          /* S registers */
     unsigned    mods;           /* AT+MS: the modulations offered, within base's (V90M_MOD_*) */
     /* dialling */
