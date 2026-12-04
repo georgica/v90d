@@ -385,8 +385,7 @@ void ppp_lm_password_hash(const uint8_t *pass, size_t plen, uint8_t out[16])
 void ppp_mschap1_mppe_start(const uint8_t *pass, size_t plen, const uint8_t chal[8],
                             size_t keylen, uint8_t start[16])
 {
-    uint8_t h[16], hh[16], d[20];
-    ppp_sha1_t s;
+    uint8_t h[16], hh[16];
     memset(start, 0, 16);
     if (keylen == 8) {
         ppp_lm_password_hash(pass, plen, h);
@@ -394,15 +393,23 @@ void ppp_mschap1_mppe_start(const uint8_t *pass, size_t plen, const uint8_t chal
     } else {
         ppp_nt_password_hash(pass, plen, h);
         ppp_md4(h, 16, hh);
-        ppp_sha1_init(&s);
-        ppp_sha1_update(&s, hh, 16);
-        ppp_sha1_update(&s, hh, 16);
-        ppp_sha1_update(&s, chal, 8);
-        ppp_sha1_final(&s, d);
-        memcpy(start, d, 16);
-        ppp_wipe(&s, sizeof s); ppp_wipe(hh, sizeof hh); ppp_wipe(d, sizeof d);
+        ppp_mschap1_mppe_start_hh(hh, chal, start);
+        ppp_wipe(hh, sizeof hh);
     }
     ppp_wipe(h, sizeof h);
+}
+
+void ppp_mschap1_mppe_start_hh(const uint8_t hh[16], const uint8_t chal[8], uint8_t start[16])
+{
+    uint8_t d[20];
+    ppp_sha1_t s;
+    ppp_sha1_init(&s);
+    ppp_sha1_update(&s, hh, 16);
+    ppp_sha1_update(&s, hh, 16);
+    ppp_sha1_update(&s, chal, 8);
+    ppp_sha1_final(&s, d);
+    memcpy(start, d, 16);
+    ppp_wipe(&s, sizeof s); ppp_wipe(d, sizeof d);
 }
 
 static const char MAGIC1[] = "Magic server to client signing constant";

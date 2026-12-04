@@ -30,7 +30,7 @@ HDRS := $(wildcard *.h ../tel/*.h ../dce/*.h ../dce/test/*.h ../cfg/*.h ../ppp/*
 # the terminal menu (shared with Netstalgia's nsdiald)
 TERM_SRC := $(addprefix ../term/,tscr.c tart.c guide.c tdir.c tmenu.c)
 
-DAEMON_SRC := main.c webtv.c satlink.c bbslink.c termsvc.c dialsvc.c acts.c actsvc.c dnsrelay.c ra6.c xlat.c clat.c update.c netsvc.c tun.c nat.c ../cfg/httpd.c ../cfg/settings.c ../cfg/firmware.c ../cfg/vpn.c $(CORE_SRC) $(TERM_SRC)
+DAEMON_SRC := main.c radius.c radsvc.c webtv.c satlink.c bbslink.c termsvc.c dialsvc.c acts.c actsvc.c dnsrelay.c ra6.c xlat.c clat.c update.c netsvc.c tun.c nat.c ../cfg/httpd.c ../cfg/settings.c ../cfg/firmware.c ../cfg/vpn.c $(CORE_SRC) $(TERM_SRC)
 # the firmware's version, shown on the pages: one place, fw/VERSION
 VERSION := $(shell cat ../fw/VERSION 2>/dev/null || echo dev)
 DAEMON_DEF := -DV90D_VERSION='"$(VERSION)"'
@@ -108,7 +108,7 @@ test-ns: $(BUILD)/v90d-nstest $(BUILD)/ns_call test-ns-nat test-ns-upnp
 	@rm -f $(BUILD)/ns_flash.bin
 	@$(MAKE) -s test-ns-pppd
 
-test: $(BUILD)/test_srv $(BUILD)/test_rig $(BUILD)/test_orig $(BUILD)/test_dialout $(BUILD)/test_rfc2217 $(BUILD)/test_update $(BUILD)/test_acts $(BUILD)/test_dnsrelay $(BUILD)/test_ra6 $(BUILD)/test_xlat $(BUILD)/test_webtv
+test: $(BUILD)/test_srv $(BUILD)/test_rig $(BUILD)/test_orig $(BUILD)/test_dialout $(BUILD)/test_rfc2217 $(BUILD)/test_update $(BUILD)/test_acts $(BUILD)/test_dnsrelay $(BUILD)/test_ra6 $(BUILD)/test_xlat $(BUILD)/test_webtv $(BUILD)/test_radius $(BUILD)/test_radsvc
 	./$(BUILD)/test_srv
 	./$(BUILD)/test_xlat
 	./$(BUILD)/test_acts
@@ -120,7 +120,9 @@ test: $(BUILD)/test_srv $(BUILD)/test_rig $(BUILD)/test_orig $(BUILD)/test_dialo
 	./$(BUILD)/test_orig
 	./$(BUILD)/test_rfc2217
 	./$(BUILD)/test_dialout
-test-arm: $(BUILD)/arm_test_srv $(BUILD)/arm_test_rig $(BUILD)/arm_test_orig $(BUILD)/arm_test_dialout $(BUILD)/arm_test_rfc2217 $(BUILD)/arm_test_update $(BUILD)/arm_test_acts $(BUILD)/arm_test_dnsrelay $(BUILD)/arm_test_ra6 $(BUILD)/arm_test_xlat $(BUILD)/arm_test_webtv
+	./$(BUILD)/test_radius
+	./$(BUILD)/test_radsvc
+test-arm: $(BUILD)/arm_test_srv $(BUILD)/arm_test_rig $(BUILD)/arm_test_orig $(BUILD)/arm_test_dialout $(BUILD)/arm_test_rfc2217 $(BUILD)/arm_test_update $(BUILD)/arm_test_acts $(BUILD)/arm_test_dnsrelay $(BUILD)/arm_test_ra6 $(BUILD)/arm_test_xlat $(BUILD)/arm_test_webtv $(BUILD)/arm_test_radius $(BUILD)/arm_test_radsvc
 	$(QEMU) ./$(BUILD)/arm_test_srv
 	$(QEMU) ./$(BUILD)/arm_test_xlat
 	$(QEMU) ./$(BUILD)/arm_test_acts
@@ -132,12 +134,27 @@ test-arm: $(BUILD)/arm_test_srv $(BUILD)/arm_test_rig $(BUILD)/arm_test_orig $(B
 	$(QEMU) ./$(BUILD)/arm_test_orig
 	$(QEMU) ./$(BUILD)/arm_test_rfc2217
 	$(QEMU) ./$(BUILD)/arm_test_dialout
+	$(QEMU) ./$(BUILD)/arm_test_radius
+	$(QEMU) ./$(BUILD)/arm_test_radsvc
 $(BUILD)/test_dialout: test/test_dialout.c $(CORE_SRC) $(SIM_SRC) $(HDRS)
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) $(INC) -o $@ test/test_dialout.c $(CORE_SRC) $(SIM_SRC) $(LDLIBS)
 $(BUILD)/arm_test_dialout: test/test_dialout.c $(CORE_SRC) $(SIM_SRC_ARM) $(HDRS)
 	@mkdir -p $(BUILD)
 	$(ARM_CC) $(CFLAGS) $(INC) -static -o $@ test/test_dialout.c $(CORE_SRC) $(SIM_SRC_ARM) $(LDLIBS)
+# the RADIUS client's packets, and the client against a server on 127.0.0.1
+RAD_SRC := radius.c ../ppp/ppp_md5.c ../ppp/ppp_crypto.c
+$(BUILD)/test_radius: test/test_radius.c test/radsrv.h radius.c radius.h $(HDRS) | $(BUILD)
+	$(CC) $(CFLAGS) $(INC) -o $@ test/test_radius.c $(RAD_SRC) $(LDLIBS)
+$(BUILD)/arm_test_radius: test/test_radius.c test/radsrv.h radius.c radius.h $(HDRS) | $(BUILD)
+	$(ARM_CC) $(CFLAGS) $(INC) -static -o $@ test/test_radius.c $(RAD_SRC) $(LDLIBS)
+# whole calls through the daemon's RADIUS glue (radsvc.c) to a server on 127.0.0.1
+$(BUILD)/test_radsvc: test/test_radsvc.c test/radsrv.h radsvc.c radsvc.h radius.c radius.h $(CORE_SRC) $(SIM_SRC) $(HDRS)
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) $(INC) -o $@ test/test_radsvc.c radsvc.c radius.c $(CORE_SRC) $(SIM_SRC) $(LDLIBS)
+$(BUILD)/arm_test_radsvc: test/test_radsvc.c test/radsrv.h radsvc.c radsvc.h radius.c radius.h $(CORE_SRC) $(SIM_SRC_ARM) $(HDRS)
+	@mkdir -p $(BUILD)
+	$(ARM_CC) $(CFLAGS) $(INC) -static -o $@ test/test_radsvc.c radsvc.c radius.c $(CORE_SRC) $(SIM_SRC_ARM) $(LDLIBS)
 $(BUILD)/test_rfc2217: test/test_rfc2217.c rfc2217.c rfc2217.h | $(BUILD)
 	$(CC) $(CFLAGS) $(INC) -o $@ test/test_rfc2217.c rfc2217.c $(LDLIBS)
 $(BUILD)/arm_test_rfc2217: test/test_rfc2217.c rfc2217.c rfc2217.h | $(BUILD)

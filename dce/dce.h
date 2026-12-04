@@ -106,7 +106,7 @@ typedef struct {
      * 1 = use v42.lapm.t401_ms and ppp.restart_ms exactly as given */
     int      fixed_timers;
     /* PPP: an ordinary ppp_config_t. Its callbacks (ip_rx, phase_cb,
-     * secret_cb, pap_cb) are called with ppp.ctx as usual. */
+     * secret_cb, pap_cb, check_cb) are called with ppp.ctx as usual. */
     ppp_config_t ppp;
     /* Not NULL: the call carries octets and no PPP (two game consoles
      * joined modem to modem, srv/saturn.h). No error control is offered;

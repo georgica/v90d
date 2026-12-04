@@ -23,7 +23,7 @@ Plain ASCII, line oriented:
 - `# comment` or `; comment`: a whole line. There are no trailing comments,
   everything after the `=` is the value.
 - `[section]` opens one of `network`, `ppp`, `modem`, `line`, `status`,
-  `log`, and the others config.h lists (`dialout` among them).
+  `log`, and the others config.h lists (`dialout` and `radius` among them).
 - `key = value` sets a key of the open section. Blanks around names and
   values are ignored.
 - Every key may appear once, except `user` (up to 16 times).
@@ -88,6 +88,13 @@ daemon's decision.
 | log | `level` | `error`, `warn`, `info`, `debug` | `info` |
 | dialout | `raw_port` | 0..65535: TCP port of the dial-out modem's raw service (HT813 FXO); 0 = off | `0` |
 | dialout | `rfc2217_port` | 0..65535: TCP port of its telnet / RFC 2217 service; 0 = off; neither may be the other's or the status port | `0` |
+| radius | `enabled` | `on`, `off`: each PPP login goes to the RADIUS server first (below); `on` needs `server` and `secret`, and lets `auth = pap` or `chap` stand with no `user` | `off` |
+| radius | `server` | the RADIUS server's IPv4 address, or `none` | `none` |
+| radius | `port` | 1..65535 | `1812` |
+| radius | `secret` | the shared secret, 0..64 octets written like a user secret; redacted in a dump | empty |
+| radius | `timeout` | seconds to wait for an answer, 1..10 | `3` |
+| radius | `tries` | times a request is sent, 1..5 | `2` |
+| radius | `require_message_authenticator` | `on`, `off`: drop an answer without a Message-Authenticator (RFC 3579), the defence against BlastRADIUS (CVE-2024-3596); off only for an old server that cannot send one | `on` |
 
 Numbers are plain decimal without leading zeros; addresses are dotted quads
 without leading zeros. Addresses must be usable unicast host addresses; in
@@ -98,7 +105,22 @@ User names (1 to 63 octets) and secrets (0 to 64 octets) are bare words
 (printable ASCII without blanks, `"` or `\`) or double-quoted strings. Inside
 quotes the escapes are `\"`, `\\` and `\xHH` (two hex digits, not `00`), so
 any octet except NUL can be written. Names must be unique. `auth = pap` or
-`chap` needs at least one user.
+`chap` needs at least one user, unless `[radius]` is on.
+
+`[radius]`: with `enabled = on` every PPP login (PAP, CHAP-MD5, MS-CHAP v1
+and v2) is put to the RADIUS server first, as an Access-Request over UDP
+(`srv/radius.h`). When the server accepts, the caller is in, with MS-CHAP's
+answer and MPPE keys from the server. When it rejects, or does not answer
+within `timeout` x `tries` seconds, the `user` list decides, so a user listed
+there can always log in. A WebTV port's built-in login is never sent. The
+`secret` is written like a user secret and redacted in a dump like the
+admin password (`<redacted>`, which does not load; an empty one is `""`).
+Every answer must carry a right Message-Authenticator, checked first, unless
+`require_message_authenticator = off` (for an old server only).
+The web pages have it on its own page, RADIUS (`/radius`), beside Users,
+where the secret field left empty keeps the secret and the secret is never
+shown. Each call's log says who decided its login ("Login: RADIUS rejected,
+local list accepted").
 
 `admin_password` is one such word. It is the only key that may have nothing
 after the `=`, which is the empty password, the same as `""`. While it is
@@ -444,6 +466,13 @@ diagnostics" and "The negotiation").
 - Stage `v8` is also passed by a caller that sends no V.8.
 - The error is "none" when the call ended while the modem was still running,
   for instance because the caller hung up.
+- "Login" (after "Ended") says how the PPP login went and who decided it:
+  "none", "local list accepted" or "rejected", "RADIUS accepted", "RADIUS
+  rejected, local list accepted" (or "rejected"), "RADIUS did not answer,
+  local list accepted" (or "rejected"). JSON `login`: `none`,
+  `local_accept`, `local_reject`, `radius_accept`,
+  `radius_reject_local_accept`, `radius_reject_local_reject`,
+  `radius_silent_local_accept`, `radius_silent_local_reject`.
 
 In the JSON, `quick_connect` is `true` or `false`; `v8_menu` is `null` or
 `{"cm":{"modes":[...],"pcm":[...]},"jm":{...}}`; `trying` and `basis`

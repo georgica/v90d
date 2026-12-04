@@ -108,12 +108,15 @@ static void run(long samples, int echo)
 
 static void test_connect_and_data(void)
 {
-    char digits[32];
+    char digits[32], want[64];
     uint8_t far[64]; int k;
     printf("  a V.34 answerer:\n");
     setup();
     say("ATE0V1\r");
     CHECK(strstr(host, "OK") != NULL);
+    host_n = 0; host[0] = 0;
+    say("ATI6\r");                                         /* no call yet */
+    CHECK(strstr(host, "No call yet") != NULL);
     host_n = 0;
     call(V8_MOD_V34 | V8_MOD_V32 | V8_MOD_V22 | V8_MOD_V21, "0123456789*#", digits);
     printf("    digits heard: %s; to the host: %s\n", digits, host);
@@ -122,6 +125,7 @@ static void test_connect_and_data(void)
     CHECK(strstr(host, "CONNECT ") != NULL);
     CHECK_EQ_I(dialout_dcd(&D), 1);
     CHECK_EQ_I(D.ds.modulation, V90M_CONN_V34);
+    CHECK(strstr(host, "/V34\r\n") != NULL);             /* \V1, the default: the long form */
     /* data both ways; what the far DTE made of the training is not data */
     run(MS(500), 0);
     while (v14_read(&dte, far, sizeof far) > 0) ;
@@ -145,9 +149,10 @@ static void test_connect_and_data(void)
     CHECK_EQ_I(dialout_dcd(&D), 1);
     /* back on line, and again out */
     host_n = 0; host[0] = 0;
-    say("ATO\r");
+    say("AT\\V0O\r");                                      /* \V0: the rate alone */
     CHECK_EQ_I(D.state, DIALOUT_ONLINE);
     CHECK(strstr(host, "CONNECT") != NULL);
+    CHECK(strchr(host, '/') == NULL);
     /* "+++" inside the data is data */
     say("a+++b");
     run(MS(1500), 0);
@@ -155,6 +160,17 @@ static void test_connect_and_data(void)
     run(MS(1100), 0);
     say("+++");
     run(MS(1200), 0);
+    CHECK_EQ_I(D.state, DIALOUT_ONLINE_CMD);
+    /* ATI6 in the call: this call so far, both rates, no end yet */
+    host_n = 0; host[0] = 0;
+    say("ATI6\r");
+    printf("    ATI6 in the call:%s", host);
+    snprintf(want, sizeof want, "Speed           %d/%d\r\n", D.ds.rx_bitrate, D.ds.bitrate);
+    CHECK(D.ds.rx_bitrate > 0 && strstr(host, want) != NULL);            /* from / to the far end */
+    CHECK(strstr(host, "Current call") != NULL);
+    CHECK(strstr(host, "Chars sent") != NULL);
+    CHECK(strstr(host, "Disconnect reason") == NULL);
+    CHECK(strstr(host, "OK") != NULL);
     CHECK_EQ_I(D.state, DIALOUT_ONLINE_CMD);
     /* ATH: an orderly end, OK, on hook */
     host_n = 0; host[0] = 0;
@@ -165,6 +181,15 @@ static void test_connect_and_data(void)
     CHECK_EQ_I(D.hook, 0);
     CHECK(strstr(host, "OK") != NULL);
     CHECK_EQ_I(dialout_dcd(&D), 0);
+    /* ATI6 after it: the last call, and why it ended */
+    host_n = 0; host[0] = 0;
+    say("ATI6\r");
+    printf("    ATI6 after it:%s", host);
+    CHECK(strstr(host, "Last call") != NULL);
+    CHECK(strstr(host, "Modulation      V.34") != NULL);
+    CHECK(strstr(host, "Disconnect reason is ") != NULL);
+    CHECK(strstr(host, "SNR ") != NULL);
+
     /* its line of history: dialed by us, V.34, ended by ATH, its start-up */
     CHECK_EQ_I((int)D.calls_ended, 1);
     CHECK_EQ_I(D.call.outgoing, 1);

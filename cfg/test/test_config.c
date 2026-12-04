@@ -140,8 +140,8 @@ static void test_port2(void)
     CHECK(cfg_write(&c, 1, text, sizeof text) > 0);
     CHECK(strstr(text, "\nppp_peer = 10.64.64.2\nppp_peer2 = 10.64.64.9\n") != NULL);
     CHECK(strstr(text, "\n[modem2]\nmodulations = v22bis\nmax_downstream = 2400\nmax_upstream = 1200\n"
-                       "tx_level = -15\nv42 = on\nv42bis = off\nv92 = off\nx2 = off\nk56 = off\nrings = 3\nlaw = alaw\n") != NULL);
-    CHECK(strstr(text, "\nv42bis = on\nv92 = on\nx2 = off\nk56 = off\nrings = 2\n") != NULL);          /* port 1 */
+                       "tx_level = -15\nv42 = on\nv42bis = off\nv92 = off\nx2 = off\nk56 = off\nbell103 = on\nbell212a = on\nv23 = off\nmnp = off\nhst = off\nrings = 3\nlaw = alaw\n") != NULL);
+    CHECK(strstr(text, "\nv42bis = on\nv92 = on\nx2 = off\nk56 = off\nbell103 = on\nbell212a = on\nv23 = off\nmnp = off\nhst = off\nrings = 2\n") != NULL);          /* port 1 */
     CHECK(strstr(text, "\ncompression = on\nuser = ") != NULL);          /* no encryption keys (0.14) */
     CHECK(strstr(text, "\n[line2]\nnumber = 5559999\ntones = eu\nbusy_chance = 10\ndrop_mean = 5\n"
                        "session_limit = 60\nidle_timeout = 7\n") != NULL);
@@ -255,7 +255,7 @@ static void test_defaults(void)
         CHECK_EQ_I(parse(&c, "[modem]\nx2 = on\n"), CFG_OK);   /* default modulations carry v34 */
         CHECK_EQ_I(c.x2, 1); CHECK_EQ_I(c.port2.x2, 0);
         CHECK(cfg_write(&c, 1, t2, sizeof t2) > 0);
-        CHECK(strstr(t2, "\nv92 = on\nx2 = on\nk56 = off\nrings = 1\n") != NULL);
+        CHECK(strstr(t2, "\nv92 = on\nx2 = on\nk56 = off\nbell103 = on\nbell212a = on\nv23 = off\nmnp = off\nhst = off\nrings = 1\n") != NULL);
         CHECK_EQ_I(cfg_parse(&d, "t", t2, strlen(t2), err, sizeof err), CFG_OK);
         CHECK(memcmp(&c, &d, sizeof c) == 0);
         /* x2 may be on for both ports: the daemon serves one heavy call at a time */
@@ -269,7 +269,7 @@ static void test_defaults(void)
         CHECK_EQ_I(parse(&c, "[modem]\nk56 = on\n"), CFG_OK);   /* default modulations carry v34 */
         CHECK_EQ_I(c.k56, 1); CHECK_EQ_I(c.port2.k56, 0);
         CHECK(cfg_write(&c, 1, t2, sizeof t2) > 0);
-        CHECK(strstr(t2, "\nv92 = on\nx2 = off\nk56 = on\nrings = 1\n") != NULL);
+        CHECK(strstr(t2, "\nv92 = on\nx2 = off\nk56 = on\nbell103 = on\nbell212a = on\nv23 = off\nmnp = off\nhst = off\nrings = 1\n") != NULL);
         CHECK_EQ_I(cfg_parse(&d, "t", t2, strlen(t2), err, sizeof err), CFG_OK);
         CHECK(memcmp(&c, &d, sizeof c) == 0);
         /* x2 and K56flex may both be on, on both ports: the daemon serves one
@@ -478,6 +478,10 @@ static const struct { const char *text; int line; const char *what; } bad[] = {
     { "[modem]\nk56 = yes\n", 2, "k56: 'yes' is not one of: on, off" },
     { "[modem]\nmodulations = v90\nk56 = on\n", 3, "[modem] k56 = on needs v34 in modulations" },
     { "[modem2]\nmodulations = v90\nk56 = on\n", 3, "[modem2] k56 = on needs v34 in modulations" },
+    { "[modem]\nv42 = off\nv42bis = off\nmnp = on\n", 4, "[modem] mnp = on needs v42 = on" },
+    { "[modem2]\nv42 = off\nv42bis = off\nhst = on\n", 4, "[modem2] hst = on needs v42 = on" },
+    { "[modem]\nv23 = maybe\n", 2, "v23: 'maybe' is not one of: on, off" },
+    { "[modem]\nbell212a = 1\n", 2, "bell212a: '1' is not one of: on, off" },
     /* users */
     { "[ppp]\nuser = alice\n", 2, "user: missing secret" },
     { "[ppp]\nuser = alice s3cret extra\n", 2, "user: unexpected text after the secret" },
@@ -515,7 +519,7 @@ static const struct { const char *text; int line; const char *what; } bad[] = {
     { "[line]\nidle_timeout = -5\n", 2, "idle_timeout: -5 is out of range 0..10080" },
     { "[line]\nrings = 2\n", 2, "unknown key 'rings' in [line]" },
     { "[modem]\nnumber = 5\n", 2, "unknown key 'number' in [modem]" },
-    { "[lines]\n", 1, "unknown section [lines] (sections: network ppp modem modem2 line line2 status log system services dialout)" },
+    { "[lines]\n", 1, "unknown section [lines] (sections: network ppp modem modem2 line line2 status log system services dialout radius)" },
     /* the dial-out modem */
     { "[dialout]\nraw_port = 65536\n", 2, "raw_port: 65536 is out of range 0..65535" },
     { "[dialout]\nrfc2217_port = -1\n", 2, "rfc2217_port: -1 is out of range 0..65535" },
@@ -736,6 +740,9 @@ static void worst(cfg_t *c)
     c->busy_chance = 100;
     c->drop_mean_min = c->session_limit_min = c->idle_timeout_min = 10080;
     memset(c->admin_password, 0xff, CFG_SECRET_MAX);
+    c->radius_on = 1; c->radius_addr = IP(223, 255, 255, 254); c->radius_port = 65535;
+    memset(c->radius_secret, 0xfe, CFG_SECRET_MAX);
+    c->radius_timeout = 10; c->radius_tries = 5; c->radius_require_ma = 0;
     c->n_services = CFG_MAX_SERVICES;
     for (i = 0; i < CFG_MAX_SERVICES; i++) {
         cfg_service_t *e = &c->services[i];
@@ -761,9 +768,9 @@ static void test_write(void)
     CHECK(strstr(a, "modulations = v90, v34, v32bis, v22bis, v22, v21\n") != NULL);
     CHECK(strstr(a, "tx_level = -12\n") != NULL);
     CHECK(strstr(a, "\n[modem]\nmodulations = v90, v34, v32bis, v22bis, v22, v21\nmax_downstream = 56000\n"
-                    "max_upstream = 33600\ntx_level = -12\nv42 = on\nv42bis = on\nv92 = on\nx2 = off\nk56 = off\nrings = 1\n") != NULL);
+                    "max_upstream = 33600\ntx_level = -12\nv42 = on\nv42bis = on\nv92 = on\nx2 = off\nk56 = off\nbell103 = on\nbell212a = on\nv23 = off\nmnp = off\nhst = off\nrings = 1\n") != NULL);
     CHECK(strstr(a, "\n[modem2]\nmodulations = v90, v34, v32bis, v22bis, v22, v21\nmax_downstream = 56000\n"
-                    "max_upstream = 33600\ntx_level = -12\nv42 = on\nv42bis = on\nv92 = on\nx2 = off\nk56 = off\nrings = 1\n") != NULL);
+                    "max_upstream = 33600\ntx_level = -12\nv42 = on\nv42bis = on\nv92 = on\nx2 = off\nk56 = off\nbell103 = on\nbell212a = on\nv23 = off\nmnp = off\nhst = off\nrings = 1\n") != NULL);
     CHECK(strstr(a, "\n[log]\nlevel = info\n") != NULL);
     CHECK(strstr(a, "\n[line]\nnumber = any\ntones = us\nbusy_chance = 0\ndrop_mean = 0\n"
                     "session_limit = 0\nidle_timeout = 0\nservice = internet\ndreamcast_now = off\ndreamcast_lan = off\ndreamcast_upnp = off\ndreamcast_iwango = off\nsaturn_matchmaking = off\n\n[modem2]\n") != NULL);
@@ -783,13 +790,13 @@ static void test_write(void)
     n = cfg_write(&c, 1, a, sizeof a);
     CHECK(n > 0);
     CHECK(strstr(a, "dns2 = none\n") != NULL);
-    CHECK(strstr(a, "\nv42bis = off\nv92 = on\nx2 = off\nk56 = off\nrings = 10\n") != NULL);
+    CHECK(strstr(a, "\nv42bis = off\nv92 = on\nx2 = off\nk56 = off\nbell103 = on\nbell212a = on\nv23 = off\nmnp = off\nhst = off\nrings = 10\n") != NULL);
     /* PPP compression is written with the rest of [ppp] */
     CHECK(strstr(a, "\necho_interval = 0\ncompression = off\nuser = ") != NULL);
     /* V.92 upstream rates: up to 48000 goes through a write and a parse */
     c.max_up = 48000; c.v92 = 0;
     CHECK(cfg_write(&c, 1, a, sizeof a) > 0);
-    CHECK(strstr(a, "\nmax_upstream = 48000\n") != NULL && strstr(a, "\nv92 = off\nx2 = off\nk56 = off\nrings = 10\n") != NULL);
+    CHECK(strstr(a, "\nmax_upstream = 48000\n") != NULL && strstr(a, "\nv92 = off\nx2 = off\nk56 = off\nbell103 = on\nbell212a = on\nv23 = off\nmnp = off\nhst = off\nrings = 10\n") != NULL);
     CHECK_EQ_I(parse(&d, a), CFG_OK);
     CHECK_EQ_I(d.max_up, 48000); CHECK_EQ_I(d.v92, 0);
     CHECK_EQ_I(parse(&c, full), CFG_OK);
@@ -1242,9 +1249,102 @@ static void test_dialout(void)
     CHECK(memcmp(&c, &d, sizeof c) == 0);
 }
 
+/* [radius]: the defaults, a whole section and its round trip, the secret
+ * redacted, and each rule with its line */
+static void test_radius(void)
+{
+    static char text[CFG_TEXT_MAX];
+    cfg_t c, d;
+    const char *src =
+        "[ppp]\nauth = pap\n"
+        "[radius]\nenabled = on\nserver = 192.168.1.10\nport = 1645\n"
+        "secret = \"s3cr\\\"t\\x01\"\ntimeout = 10\ntries = 5\n";
+    static const struct { const char *text; int line; const char *what; } wrong[] = {
+        { "[radius]\nenabled = yes\n", 2, "[radius] enabled: 'yes' is not one of: on, off" },
+        { "[radius]\nserver = 300.1.1.1\n", 2, "[radius] server: '300.1.1.1' is not an IPv4 address" },
+        { "[radius]\nserver = 127.0.0.1\n", 2, "[radius] server: 127.0.0.1 is not a usable host address" },
+        { "[radius]\nport = 0\n", 2, "[radius] port: 0 is out of range 1..65535" },
+        { "[radius]\nport = 65536\n", 2, "[radius] port: 65536 is out of range 1..65535" },
+        { "[radius]\ntimeout = 0\n", 2, "[radius] timeout: 0 is out of range 1..10" },
+        { "[radius]\ntimeout = 11\n", 2, "[radius] timeout: 11 is out of range 1..10" },
+        { "[radius]\ntries = 6\n", 2, "[radius] tries: 6 is out of range 1..5" },
+        { "[radius]\nrequire_message_authenticator = 1\n", 2, "[radius] require_message_authenticator: '1' is not one of: on, off" },
+        { "[radius]\nsecret = <redacted>\n", 2, "[radius] secret: secret is <redacted>" },
+        { "[radius]\nsecret = a b\n", 2, "[radius] secret: unexpected text after the secret" },
+        { "[radius]\nsecret = \"0123456789012345678901234567890123456789012345678901234567890123x\"\n", 2,
+          "[radius] secret: secret is longer than 64 octets" },
+        { "[radius]\nenabled = on\nsecret = x\n", 2, "[radius] server: needed with enabled = on" },
+        { "[radius]\nserver = 10.0.0.9\nenabled = on\n", 3, "[radius] secret: needed with enabled = on" },
+        { "[radius]\nenabled = on\n", 2, "[radius] server: needed with enabled = on" },
+        { "[radius]\ntries = 2\ntries = 3\n", 3, "duplicate key 'tries'" },
+        { "[radius]\nretries = 2\n", 2, "unknown key 'retries' in [radius]" },
+        { "[ppp]\nauth = chap\n", 2, "[ppp] auth: chap needs at least one user" },
+    };
+    size_t i;
+
+    cfg_default(&c);
+    CHECK_EQ_I(c.radius_on, 0); CHECK(c.radius_addr == 0); CHECK_EQ_I(c.radius_port, 1812);
+    CHECK(c.radius_secret[0] == 0); CHECK_EQ_I(c.radius_timeout, 3); CHECK_EQ_I(c.radius_tries, 2);
+    CHECK(cfg_write(&c, 1, text, sizeof text) > 0);
+    CHECK(strstr(text, "\n[radius]\nenabled = off\nserver = none\nport = 1812\nsecret = \"\"\ntimeout = 3\ntries = 2\n"
+                       "require_message_authenticator = on\n") != NULL);
+    CHECK_EQ_I(c.radius_require_ma, 1);
+    CHECK_EQ_I(parse(&c, "[radius]\nrequire_message_authenticator = off\n"), CFG_OK);
+    CHECK_EQ_I(c.radius_require_ma, 0);
+    CHECK(cfg_write(&c, 1, text, sizeof text) > 0 && strstr(text, "\nrequire_message_authenticator = off\n") != NULL);
+    cfg_default(&c);
+    /* an empty secret is no secret to hide */
+    CHECK(cfg_write(&c, 0, text, sizeof text) > 0);
+    CHECK(strstr(text, "\nsecret = \"\"\n") != NULL);
+    CHECK_EQ_I(parse(&c, "[radius]\nsecret =\n"), CFG_OK);
+
+    CHECK_EQ_I(parse(&c, src), CFG_OK);
+    if (err[0]) printf("  unexpected: %s\n", err);
+    CHECK_EQ_I(c.radius_on, 1); CHECK(c.radius_addr == IP(192, 168, 1, 10)); CHECK_EQ_I(c.radius_port, 1645);
+    CHECK(strcmp(c.radius_secret, "s3cr\"t\x01") == 0);
+    CHECK_EQ_I(c.radius_timeout, 10); CHECK_EQ_I(c.radius_tries, 5);
+    /* PAP with no user of ours: the server's users only */
+    CHECK_EQ_I(c.n_users, 0); CHECK_EQ_I(c.auth, CFG_AUTH_PAP);
+    CHECK(cfg_write(&c, 1, text, sizeof text) > 0);
+    CHECK(strstr(text, "\nsecret = \"s3cr\\\"t\\x01\"\n") != NULL);
+    CHECK_EQ_I(parse(&d, text), CFG_OK);
+    CHECK(memcmp(&c, &d, sizeof c) == 0);
+    /* redacted: the secret is not in the dump, and the dump does not load */
+    CHECK(cfg_write(&c, 0, text, sizeof text) > 0);
+    CHECK(strstr(text, "\n[radius]\nenabled = on\nserver = 192.168.1.10\nport = 1645\nsecret = <redacted>\n") != NULL);
+    CHECK(strstr(text, "s3cr") == NULL);
+    CHECK_EQ_I(parse(&d, text), CFG_ERR);
+    /* off, a server and secret may stay for later */
+    CHECK_EQ_I(parse(&c, "[radius]\nserver = 10.1.2.3\nsecret = k\n"), CFG_OK);
+    CHECK_EQ_I(c.radius_on, 0);
+
+    for (i = 0; i < sizeof wrong / sizeof wrong[0]; i++) {
+        char want[160];
+        if (wrong[i].line) snprintf(want, sizeof want, "t.conf:%d: %s", wrong[i].line, wrong[i].what);
+        else snprintf(want, sizeof want, "t.conf: %s", wrong[i].what);
+        CHECK_EQ_I(parse(&c, wrong[i].text), CFG_ERR);
+        if (strncmp(err, want, strlen(want)) != 0) printf("    case %u: got \"%s\"\n", (unsigned)i, err);
+        CHECK(strncmp(err, want, strlen(want)) == 0);
+    }
+    /* the same rules on a struct built otherwise */
+    cfg_default(&c);
+    c.radius_on = 1; c.radius_addr = IP(10, 0, 0, 9);
+    CHECK_EQ_I(cfg_validate(&c, err, sizeof err), CFG_ERR);
+    CHECK_EQ_S(err, "[radius] secret: needed with enabled = on");
+    strcpy(c.radius_secret, "k");
+    CHECK_EQ_I(cfg_validate(&c, err, sizeof err), CFG_OK);
+    c.radius_on = 2;
+    CHECK_EQ_I(cfg_validate(&c, err, sizeof err), CFG_ERR);
+    c.radius_on = 0;
+    memset(c.radius_secret, 'x', sizeof c.radius_secret);
+    CHECK_EQ_I(cfg_validate(&c, err, sizeof err), CFG_ERR);
+    CHECK_EQ_S(err, "[radius] secret: longer than 64 octets");
+}
+
 int main(void)
 {
     test_defaults();
+    test_radius();
     test_dialout();
     test_gateway();
     test_more_mods();

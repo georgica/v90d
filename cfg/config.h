@@ -7,7 +7,8 @@
  *
  *   # comment            a line whose first non-blank character is # or ;
  *   [section]            opens a section: network, ppp, modem, modem2, line,
- *                        line2, status, log, system, services, dialout
+ *                        line2, status, log, system, services, dialout,
+ *                        radius
  *   key = value          sets a key of the open section
  *
  * Blanks around section names, keys and values are ignored. There are no
@@ -77,7 +78,24 @@
  *                             does it. Answering only, needs v34 in
  *                             modulations. Shares the one heavy call at a
  *                             time with x2.
- *   rings = 1                 rings before answer, 1..10
+ *   bell103 = on              on | off (default on): answer a caller that
+ *                             starts as a Bell 103 modem (300 bit/s, no V.8)
+ *   bell212a = on             on | off (default on): answer a Bell 212A
+ *                             caller (1200 bit/s, after the Bell answer tone);
+ *                             only with v22 or v22bis in modulations
+ *   v23 = off                 on | off (default off): V.23 (1200 bit/s one
+ *                             way, 75 the other; Minitel, Prestel), we send
+ *                             the 1200. A caller without V.8 gets it only
+ *                             after the V.22 and V.21 waits (some 28 s)
+ *                             unless both are off. Experimental.
+ *   mnp = off                 on | off (default off): MNP error control
+ *                             (V.42 Annex A) for a caller that asks for it
+ *                             with an LR; needs v42 = on
+ *   hst = off                 on | off (default off): answer U.S. Robotics
+ *                             HST callers (9600 and up one way, 450 or 300
+ *                             back, MNP). Answering only, needs v42 = on;
+ *                             turns MNP on for the call. Experimental.
+ *   rings = 1                rings before answer, 1..10
  *   law = ulaw                ulaw | alaw
  *
  *   [line]
@@ -147,6 +165,28 @@
  *   The modem's own settings (modulations and the rest) are the host's, by
  *   AT commands.
  *
+ *   [radius]
+ *   The PPP logins checked by a RADIUS server (RFC 2865; srv/radius.h)
+ *   before the user list: PAP, CHAP-MD5, MS-CHAP v1 and v2, MPPE keys from
+ *   the server. The server is asked first; when it accepts, the caller is
+ *   in. When it rejects, or does not answer within timeout x tries
+ *   seconds, the users of [ppp] decide, so a user listed there can always
+ *   log in. A WebTV port's built-in login is never asked about.
+ *   enabled = off             on | off. on needs a server and a secret; it
+ *                             also lets auth = pap | chap stand with no user
+ *   server = none             the server's IPv4 address, or none
+ *   port = 1812               1..65535
+ *   secret = ""               the shared secret, 0..64 octets written as a
+ *                             user secret is; redacted in a dump as the admin
+ *                             password is
+ *   timeout = 3               seconds for an answer, 1..10
+ *   tries = 2                 times a request is sent, 1..5
+ *   require_message_authenticator = on
+ *                             on | off: drop a reply that has no
+ *                             Message-Authenticator (RFC 3579), the defence
+ *                             against BlastRADIUS (CVE-2024-3596). Keep it on;
+ *                             off only for an old server that cannot send one
+ *
  * Numbers are plain decimal without leading zeros. Addresses are dotted
  * quads without leading zeros.
  *
@@ -169,6 +209,7 @@
 #define CFG_SVC_NUMBER_MAX 15
 #define CFG_SVC_HOST_MAX 63
 #define CFG_SVC_NAME_MAX 47
+#define CFG_RADIUS_PORT 1812   /* [radius] port's default */
 #define CFG_PATH_MAX    255    /* longest path cfg_save takes */
 #define CFG_LINE_MAX    640    /* longest line, without the line end */
 #define CFG_FILE_MAX    16384  /* largest file cfg_load reads */
@@ -238,6 +279,7 @@ typedef struct {
     uint32_t   ppp_peer;
     unsigned   modulations;
     int        max_down, max_up, tx_level, v42, v42bis, v92, x2, k56, rings, law;
+    int        bell103, bell212a, v23, mnp, hst;
     char       line_number[CFG_NUMBER_MAX + 1];
     int        line_tones, busy_chance, drop_mean_min, session_limit_min, idle_timeout_min;
     int        service;
@@ -282,6 +324,11 @@ typedef struct {
     int        v92;             /* 1 = offer V.92 PCM upstream to V.92 callers (needs v90 in modulations to matter) */
     int        x2;              /* 1 = offer x2 (U.S. Robotics' 56k of 1997) to callers whose modem does it (answering only, needs v34 in modulations; may be on for both ports, but the daemon serves one heavy call at a time) */
     int        k56;             /* 1 = offer K56flex (the 1996 56k, experimental) to callers whose modem does it (answering only, needs v34 in modulations; shares the one heavy call at a time with x2) */
+    int        bell103;         /* 1 = answer Bell 103 callers (default 1) */
+    int        bell212a;        /* 1 = answer Bell 212A callers (default 1; only with V.22 / V.22bis on) */
+    int        v23;             /* 1 = offer V.23 (default 0, experimental) */
+    int        mnp;             /* 1 = MNP error control for a caller's LR (default 0; needs v42) */
+    int        hst;             /* 1 = answer HST callers (default 0, experimental; needs v42; MNP on for the call) */
     int        rings;
     int        law;             /* CFG_LAW_* */
     /* [line] */
@@ -315,6 +362,14 @@ typedef struct {
     int        do_rfc2217_port; /* 0 = off */
     /* [system] */
     int        update_check;    /* 1 = check GitHub daily for a newer release and offer it on the Firmware page; off = never phone home */
+    /* [radius] */
+    int        radius_on;       /* 1 = each PPP login goes to the RADIUS server first (srv/radius.h) */
+    uint32_t   radius_addr;     /* the server, host order; 0 = none */
+    int        radius_port;
+    char       radius_secret[CFG_SECRET_MAX + 1];   /* the shared secret, "" = none */
+    int        radius_timeout;  /* seconds to wait for an answer, 1..10 */
+    int        radius_tries;    /* times a request is sent, 1..5 */
+    int        radius_require_ma;   /* 1 = a reply without a Message-Authenticator is dropped (BlastRADIUS) */
     /* port 2; the [modem] and [line] fields above and ppp_peer are port 1 */
     cfg_port_t port2;
 } cfg_t;

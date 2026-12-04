@@ -143,6 +143,26 @@ static void fixture(void)
 
 /* ---- tests ----------------------------------------------------------------- */
 
+/* a log with markup in it, and one far longer than a page */
+static int diag_markup(void *ctx, char *buf, size_t cap)
+{
+    const char *s = "<script>x</script> & \"q\"\nlast line\n";
+    size_t len = strlen(s);
+    (void)ctx;
+    if (len > cap - 1) len = cap - 1;
+    memcpy(buf, s, len);
+    buf[len] = 0;
+    return (int)len;
+}
+static int diag_long(void *ctx, char *buf, size_t cap)
+{
+    size_t len = 0;
+    unsigned i = 0;
+    (void)ctx;
+    while (len + 40 < cap) len += (size_t)snprintf(buf + len, cap - len, "line %05u <&> padding padding\n", i++);
+    return (int)len;
+}
+
 static int diag_stub(void *ctx, char *buf, size_t cap)
 {
     const char *s = "DIAGTEST line one\nDIAGTEST line two\n";
@@ -215,6 +235,24 @@ static void test_views(void)
     CHECK(strstr(resp, "\r\nContent-Type: text/plain; charset=us-ascii\r\n") != NULL);
     CHECK_EQ_I(r.clen, (int)strlen("DIAGTEST line one\nDIAGTEST line two\n"));
     CHECK(strstr(resp, "DIAGTEST line one\nDIAGTEST line two\n") != NULL);
+    /* /syslog: the same log in the frame of the pages, under Status, with
+     * the way to the whole file; its markup shown, not run */
+    len = exchange("GET /syslog HTTP/1.0\r\n\r\n", resp, sizeof resp);
+    CHECK(parse_resp(resp, len, &r) && r.code == 200 && strstr(resp, "Content-Type: text/html") != NULL);
+    CHECK(strstr(resp, "<title>V.9x-OS system log</title>") != NULL);
+    CHECK(strstr(resp, "<p>Status</p><nav><a href=\"/\">Lines</a><a href=\"/calls\">Call Log</a><b>System Log</b></nav>") != NULL);
+    CHECK(strstr(resp, "<a href=\"/log\" download=\"v90d-log.txt\">Download log</a>") != NULL);
+    CHECK(strstr(resp, "<pre class=\"log\">DIAGTEST line one\nDIAGTEST line two\n</pre>") != NULL);
+    httpd_on_diag(&H, diag_markup, NULL);
+    len = exchange("GET /syslog HTTP/1.0\r\n\r\n", resp, sizeof resp);
+    CHECK(strstr(resp, "&lt;script&gt;x&lt;/script&gt; &amp; \"q\"\nlast line\n</pre>") != NULL && strstr(resp, "<script>x") == NULL);
+    /* a log longer than a page: its end, from the start of a line */
+    httpd_on_diag(&H, diag_long, NULL);
+    len = exchange("GET /syslog HTTP/1.0\r\n\r\n", resp, sizeof resp);
+    CHECK(parse_resp(resp, len, &r) && r.code == 200 && strstr(resp, "</html>") != NULL);
+    CHECK(strstr(resp, "<pre class=\"log\">line ") != NULL && strstr(resp, "line 00000 ") == NULL);
+    CHECK(strstr(resp, " padding padding\n</pre>") != NULL);
+    httpd_on_diag(&H, diag_stub, NULL);
     httpd_on_diag(&H, NULL, NULL);
 
     /* The stock firmware of the box sent browsers from / to /cgi-bin/login
@@ -261,7 +299,7 @@ static void test_views(void)
     CHECK_EQ_I(code_of("GET /status.json?pretty=1&x=/../ HTTP/1.0\r\n\r\n"), 200);
     CHECK_EQ_I(code_of("GET /? HTTP/1.0\r\n\r\n"), 200);
     CHECK_EQ_I(code_of("GET /config?x HTTP/1.0\r\nX-Bin: \xff\xfe\r\n\r\n"), 200);
-    CHECK_EQ_I(H.stats.ok, 16);     /* the two GET /log above are in this count */
+    CHECK_EQ_I(H.stats.ok, 19);     /* the two GET /log and three GET /syslog above are in this count */
 }
 
 static void test_refusals(void)
@@ -827,7 +865,7 @@ static void test_settings_page(void)
     CHECK_EQ_I(got_eof, 1);
     /* and the status page leads here */
     len = exchange("GET / HTTP/1.0\r\n\r\n", resp, sizeof resp);
-    CHECK(strstr(resp, "<a href=\"/line\">Phone</a>") != NULL);
+    CHECK(strstr(resp, "<a href=\"/line\">Phone Lines</a>") != NULL);
 
     /* the note after a save, only for exactly that query */
     len = exchange("GET /settings?saved=1 HTTP/1.0\r\n\r\n", resp, sizeof resp);
@@ -881,7 +919,7 @@ static void test_settings_post(void)
     memset(&sv, 0, sizeof sv);
 
     /* a good post: callback, then redirect, and the new values are served */
-    CHECK_EQ_I(post("", "busy_chance=40&number=5550000&pass1=NEWSECRET&v92=on&max_upstream=48000"), 303);
+    CHECK_EQ_I(post("", "busy_chance=40&number=5550000&pass1=NEWSECRET&mod_v92=1&max_upstream=48000"), 303);
     len = (int)strlen(resp);
     CHECK(parse_resp(resp, len, &r));
     CHECK_EQ_I(r.code, 303);
@@ -906,13 +944,13 @@ static void test_settings_post(void)
     CHECK_EQ_I(cfg_validate(&C, NULL, 0), CFG_OK);
     CHECK_EQ_I(code_of("GET /settings?saved=1 HTTP/1.0\r\n\r\n"), 200);
     CHECK(strstr(resp, "name=\"busy_chance\" size=\"6\" maxlength=\"5\" value=\"40\">") != NULL);
-    CHECK(strstr(resp, "<option value=\"on\" selected>On: offer PCM upstream to V.92 callers</option>") != NULL);
+    CHECK(strstr(resp, "name=\"mod_v92\" value=\"1\" checked> V.92") != NULL);
     CHECK(strstr(resp, "name=\"max_upstream\" size=\"6\" maxlength=\"5\" value=\"48000\">") != NULL);
     CHECK(strstr(resp, "value=\"5550000\"") != NULL);
     CHECK(strstr(resp, "SECRET") == NULL);
     CHECK_EQ_I(code_of("GET /config HTTP/1.0\r\n\r\n"), 200);
     CHECK(strstr(resp, "\nnumber = 5550000\n") != NULL && strstr(resp, "\nbusy_chance = 40\n") != NULL);
-    CHECK(strstr(resp, "\nmax_upstream = 48000\n") != NULL && strstr(resp, "\nv42bis = on\nv92 = on\nx2 = off\nk56 = off\nrings = 1\n") != NULL);
+    CHECK(strstr(resp, "\nmax_upstream = 48000\n") != NULL && strstr(resp, "\nv42bis = on\nv92 = on\nx2 = off\nk56 = off\nbell103 = on\nbell212a = on\nv23 = off\nmnp = off\nhst = off\nrings = 1\n") != NULL);
     CHECK(strstr(resp, "SECRET") == NULL);
 
     /* a value that is not acceptable: the form again with the reason, 400,
@@ -1021,6 +1059,37 @@ static void test_settings_post(void)
     CHECK(strstr(resp, " connect-src 'self';") != NULL && strstr(resp, "default-src 'none';") != NULL);
     CHECK(strstr(resp, "'data-pop'") != NULL && strstr(resp, "execCommand('copy')") != NULL);
     CHECK(strstr(resp, "location.reload()") != NULL);
+    /* the pages' style sheet the same way: to anyone, kept a day, light and dark */
+    len = exchange("GET /ui.css HTTP/1.0\r\n\r\n", resp, sizeof resp);
+    CHECK(parse_resp(resp, len, &r) && r.code == 200 && strstr(resp, "Content-Type: text/css") != NULL);
+    CHECK(strstr(resp, "Cache-Control: max-age=86400") != NULL && strstr(resp, "style-src 'self' 'unsafe-inline';") != NULL);
+    CHECK(strstr(resp, "prefers-color-scheme:dark") != NULL && strstr(resp, "nav.tb .on,nav.tb b{") != NULL);
+    CHECK(strstr(resp, ":root[data-theme=dark]{color-scheme:dark;--bg:") != NULL
+          && strstr(resp, ":root:not([data-theme=light])") != NULL);
+    /* the light and dark switch: a cookie of a year, then back to the page */
+    len = exchange("GET /theme?t=dark&r=/line HTTP/1.0\r\n\r\n", resp, sizeof resp);
+    CHECK(parse_resp(resp, len, &r) && r.code == 303 && strstr(resp, "Location: /line\r\n") != NULL);
+    CHECK(strstr(resp, "Set-Cookie: theme=dark; Path=/; Max-Age=31536000; SameSite=Lax\r\n") != NULL);
+    len = exchange("GET /theme?t=light&r=/ HTTP/1.0\r\n\r\n", resp, sizeof resp);
+    CHECK(strstr(resp, "Set-Cookie: theme=light;") != NULL && strstr(resp, "Location: /\r\n") != NULL);
+    /* auto takes the cookie away; a way back off this box, or odd, goes to / */
+    len = exchange("GET /theme?t=auto&r=//evil.example/x HTTP/1.0\r\n\r\n", resp, sizeof resp);
+    CHECK(strstr(resp, "Set-Cookie: theme=auto; Path=/; Max-Age=0\r\n") != NULL && strstr(resp, "Location: /\r\n") != NULL);
+    len = exchange("GET /theme?t=dark&r=/line%0d%0aX:1 HTTP/1.0\r\n\r\n", resp, sizeof resp);
+    CHECK(strstr(resp, "Location: /\r\n") != NULL && strstr(resp, "X:1") == NULL);
+    /* the page in the look the cookie names, the switch marking it */
+    len = exchange("GET / HTTP/1.0\r\nCookie: sid=x; theme=dark\r\n\r\n", resp, sizeof resp);
+    CHECK(strstr(resp, "<html lang=\"en\" data-theme=\"dark\">") != NULL && strstr(resp, "<b>Dark</b>") != NULL);
+    CHECK(strstr(resp, "<a href=\"/theme?t=light&amp;r=/\">Light</a>") != NULL);
+    len = exchange("GET / HTTP/1.0\r\nCookie: theme=purple\r\n\r\n", resp, sizeof resp);
+    CHECK(strstr(resp, "<html lang=\"en\">") != NULL && strstr(resp, "Theme: <b>Auto</b>") != NULL);
+    {   /* the style sheet's address: a mark of its text, eight hex digits */
+        const char *v = strstr(resp, "href=\"/ui.css?v=");
+        int k;
+        CHECK(v != NULL);
+        for (k = 0; v && k < 8; k++) CHECK(v[16 + k] && strchr("0123456789abcdef", v[16 + k]) != NULL);
+        CHECK(v && v[24] == '"');
+    }
     /* the port is the page's: a post to /line2 without port=2, or with it
      * escaped, changes nothing */
     {
@@ -1099,7 +1168,7 @@ static void test_settings_size(void)
         n = snprintf(big, sizeof big, "number=%%2A%%2A%%2A%%2A%%2A%%2A%%2A%%2A%%2A%%2A%%2A%%2A%%2A%%2A%%2A%%2A%%2A%%2A%%2A%%2A"
                      "&tones=eu&rings=10&busy_chance=100&drop_mean=10080&session_limit=10080"
                      "&idle_timeout=10080&mods=1&mod_v90=1&mod_v22bis=1&mod_v22=1&mod_v21=1"
-                     "&max_downstream=56000&max_upstream=48000&v92=off&auth=chap");
+                     "&max_downstream=56000&max_upstream=48000&mod_v92=0&auth=chap");
         for (i = 0; i < CFG_MAX_USERS; i++) {
             n += snprintf(big + n, sizeof big - (size_t)n, "&user%d=%c", i, 'a' + i);
             for (k = 1; k < CFG_NAME_MAX; k++) n += snprintf(big + n, sizeof big - (size_t)n, "%%22");
@@ -1310,6 +1379,7 @@ static void test_settings_origin(void)
     CHECK_EQ_I(code_of("GET /settings HTTP/1.1\r\nHost: evil.example\r\n\r\n"), 403);
     CHECK_EQ_I(code_of("GET /config HTTP/1.1\r\nHost: evil.example\r\n\r\n"), 403);
     CHECK_EQ_I(code_of("GET /log HTTP/1.1\r\nHost: evil.example\r\n\r\n"), 403);     /* same gate as /config */
+    CHECK_EQ_I(code_of("GET /syslog HTTP/1.1\r\nHost: evil.example\r\n\r\n"), 403);  /* and its page */
     CHECK_EQ_I(code_of("GET /settings HTTP/1.1\r\nHost: 10.0.0.7:8080\r\n\r\n"), 200);
     CHECK_EQ_I(code_of("GET /config HTTP/1.1\r\nHost: 10.0.0.7\r\n\r\n"), 200);
     CHECK_EQ_I(code_of("GET /log HTTP/1.1\r\nHost: 10.0.0.7\r\n\r\n"), 200);
@@ -1687,23 +1757,23 @@ static void test_two_ports(void)
     CHECK(strstr(resp, "<h2>Call history</h2>") != NULL && strstr(resp, "<th>Port</th>") != NULL);
     CHECK(strstr(resp, "<a href=\"/calls\">Calls</a>") == NULL);     /* the active tab is no link */
     len = exchange("GET / HTTP/1.0\r\n\r\n", resp, sizeof resp);
-    CHECK(strstr(resp, "<a href=\"/calls\">Calls</a>") != NULL);
+    CHECK(strstr(resp, "<a href=\"/calls\">Call Log</a>") != NULL);
     /* the Dreamcast tab: on every page, and only while a port has that service */
     CHECK(strstr(resp, "/dreamcast") == NULL);
     /* the Consoles tab shows for a dreamcast or a saturn port, and the page
      * carries both the dreamcast switches and the saturn one */
     C.port2.service = CFG_SERVICE_DREAMCAST;
-    len = exchange("GET / HTTP/1.0\r\n\r\n", resp, sizeof resp);
-    CHECK(strstr(resp, "<a href=\"/dreamcast\">Consoles</a>") != NULL);         /* in the Services menu */
+    len = exchange("GET /services HTTP/1.0\r\n\r\n", resp, sizeof resp);
+    CHECK(strstr(resp, "<a href=\"/dreamcast\">Consoles</a>") != NULL);         /* down the side of the Services pages */
     len = exchange("GET /dreamcast2 HTTP/1.0\r\n\r\n", resp, sizeof resp);
     CHECK(parse_resp(resp, len, &r) && r.code == 200 && strstr(resp, "<select name=\"dreamcast_lan\">") != NULL
           && strstr(resp, "<select name=\"saturn_matchmaking\">") != NULL);
     C.port2.service = CFG_SERVICE_INTERNET;
     C.service = CFG_SERVICE_SATURN;
-    len = exchange("GET /firmware HTTP/1.0\r\n\r\n", resp, sizeof resp);
-    CHECK(strstr(resp, "<a href=\"/dreamcast\">Consoles</a>") != NULL);         /* in the Services menu */
+    len = exchange("GET /services HTTP/1.0\r\n\r\n", resp, sizeof resp);
+    CHECK(strstr(resp, "<a href=\"/dreamcast\">Consoles</a>") != NULL);         /* down the side of the Services pages */
     len = exchange("GET /bbs HTTP/1.0\r\n\r\n", resp, sizeof resp);
-    CHECK(strstr(resp, "<span class=\"dd\"><b>BBS</b><a href=\"/services\">Numbers</a><a href=\"/dreamcast\">Consoles</a></span>") != NULL);
+    CHECK(strstr(resp, "<p>Services</p><nav><b>BBS</b><a href=\"/services\">Numbers</a><a href=\"/dreamcast\">Consoles</a></nav>") != NULL);
     CHECK_EQ_I(code_of("GET /saturn HTTP/1.0\r\nHost: 192.168.1.2\r\n\r\n"), 404);   /* no separate Saturn tab */
     C.service = CFG_SERVICE_INTERNET;
     len = exchange("GET /firmware HTTP/1.0\r\n\r\n", resp, sizeof resp);
@@ -1794,10 +1864,33 @@ static void test_pages(void)
     CHECK_EQ_I(post_to("/network", "Host: 192.168.1.2\r\n", "address=10.1.2"), 400);
     CHECK(strstr(resp, "Not saved:</b> [network] address: &#39;10.1.2&#39; is not an IPv4 address</p>") != NULL);
     CHECK(strstr(resp, "action=\"/network\"") != NULL && strstr(resp, "name=\"number\"") == NULL);
+    /* the RADIUS page: under Users, saved like the others, its secret never sent back */
+    len = exchange("GET /radius HTTP/1.0\r\nHost: 192.168.1.2\r\n\r\n", resp, sizeof resp);
+    CHECK(parse_resp(resp, len, &r) && r.code == 200);
+    CHECK(strstr(resp, "<form method=\"post\" action=\"/radius\">") != NULL);
+    CHECK(strstr(resp, "<nav><a href=\"/users\">Users</a><b>RADIUS</b></nav>") != NULL);
+    CHECK_EQ_I(post_to("/radius", "Host: 192.168.1.2\r\n",
+                       "radius=on&radius_server=192.168.1.20&radius_secret=RADSECRET&radius_tries=3"), 303);
+    CHECK(strstr(resp, "\r\nLocation: /radius?saved=1\r\n") != NULL);
+    CHECK_EQ_I(C.radius_on, 1); CHECK(C.radius_addr == 0xC0A80114u); CHECK_EQ_I(C.radius_tries, 3);
+    CHECK(strcmp(C.radius_secret, "RADSECRET") == 0);
+    CHECK_EQ_I(code_of("GET /radius?saved=1 HTTP/1.0\r\nHost: 192.168.1.2\r\n\r\n"), 200);
+    CHECK(strstr(resp, "<p><b>Settings saved.</b></p>") != NULL && strstr(resp, "RADSECRET") == NULL);
+    CHECK(strstr(resp, "A secret is set.") != NULL);
+    CHECK_EQ_I(code_of("GET /users HTTP/1.0\r\nHost: 192.168.1.2\r\n\r\n"), 200);
+    CHECK(strstr(resp, "RADIUS: on, server 192.168.1.20.") != NULL);
+    CHECK_EQ_I(code_of("GET /config HTTP/1.0\r\nHost: 192.168.1.2\r\n\r\n"), 200);
+    CHECK(strstr(resp, "\n[radius]\nenabled = on\nserver = 192.168.1.20\n") != NULL);
+    CHECK(strstr(resp, "\nsecret = <redacted>\n") != NULL && strstr(resp, "RADSECRET") == NULL);
+    CHECK_EQ_I(post_to("/radius", "Host: 192.168.1.2\r\n", "radius_port=70000"), 400);
+    CHECK(strstr(resp, "Not saved:</b> [radius] port: 70000 is out of range 1..65535</p>") != NULL);
+    CHECK(strstr(resp, "action=\"/radius\"") != NULL && strstr(resp, "RADSECRET") == NULL);
     /* behind the login like everything else */
     strcpy(C.admin_password, "pw");
     CHECK_EQ_I(code_of("GET /users HTTP/1.0\r\n\r\n"), 303);
     CHECK(strstr(resp, "\r\nLocation: /login\r\n") != NULL);
+    CHECK_EQ_I(code_of("GET /radius HTTP/1.0\r\n\r\n"), 303);
+    CHECK_EQ_I(post_to("/radius", "", "radius=off"), 401);
     CHECK_EQ_I(post_to("/system", "", "admin_clear=1"), 401);
     C = before;
     fixture();
@@ -1826,7 +1919,7 @@ static void test_restart(void)
     snprintf(hdr, sizeof hdr, "Host: 192.168.1.2\r\n%s", basic("admin", "pw"));
     CHECK_EQ_I(post_to("/restart", hdr, ""), 200);
     CHECK_EQ_I(H.restart_asked, 1);
-    CHECK(strstr(resp, "<title>Nestaliga restart</title>") != NULL);
+    CHECK(strstr(resp, "<title>V.9x-OS restart</title>") != NULL);
     CHECK(strstr(resp, "<meta http-equiv=\"refresh\" content=\"25;url=/\">") != NULL);
     C = before;
     fixture();
@@ -1882,7 +1975,7 @@ static void test_firmware(void)
     /* without anybody behind it: the version, and no forms */
     len = exchange("GET /firmware HTTP/1.0\r\nHost: 192.168.1.2\r\n\r\n", resp, sizeof resp);
     CHECK(parse_resp(resp, len, &r) && r.code == 200 && r.clen == r.body_len);
-    CHECK(strstr(resp, "<title>Nestaliga firmware</title>") != NULL && strstr(resp, "<b>Firmware</b>") != NULL);
+    CHECK(strstr(resp, "<title>V.9x-OS firmware</title>") != NULL && strstr(resp, "<b>Firmware</b>") != NULL);
     CHECK(strstr(resp, "<tr><th>Version</th><td>" V90D_VERSION "</td></tr>") != NULL);
     CHECK(strstr(resp, "<form") == NULL);
     snprintf(req, sizeof req, "%sContent-Length: 4\r\n\r\nabcd", UP);
@@ -2060,10 +2153,16 @@ static void test_login(void)
     CHECK(parse_resp(resp, len, &r));
     CHECK_EQ_I(r.code, 200);
     CHECK(strstr(resp, "\r\nContent-Type: text/html; charset=utf-8\r\n") != NULL);
-    CHECK(strstr(resp, "<title>Nestaliga login</title>") != NULL);
+    CHECK(strstr(resp, "<title>V.9x-OS login</title>") != NULL);
     CHECK(strstr(resp, "<form method=\"post\" action=\"/login\">") != NULL);
     CHECK(strstr(resp, "name=\"user\"") != NULL && strstr(resp, "type=\"password\" name=\"password\"") != NULL);
-    CHECK(strstr(resp, "<nav><b>Login</b></nav>") != NULL && strstr(resp, "href=") == NULL);
+    {   /* nothing to follow but the style sheet and the light and dark switch */
+        const char *a;
+        CHECK(strstr(resp, "<nav class=\"tb\"><b>Login</b></nav>") != NULL);
+        for (a = strstr(resp, "href="); a; a = strstr(a + 5, "href="))
+            CHECK(strncmp(a, "href=\"/ui.css?v=", 16) == 0 || strncmp(a, "href=\"/theme?t=", 15) == 0);
+        CHECK(strstr(resp, "Theme: <b>Auto</b>") != NULL && strstr(resp, "/theme?t=dark&amp;r=/login") != NULL);
+    }
     CHECK(strstr(resp, "s3cret") == NULL && strstr(resp, "Set-Cookie") == NULL);
     CHECK(strstr(resp, "Wrong") == NULL);
     CHECK_EQ_I(code_of("DELETE /login HTTP/1.0\r\n\r\n"), 405);
@@ -2109,7 +2208,7 @@ static void test_login(void)
     CHECK(parse_resp(resp, len, &r));
     CHECK_EQ_I(r.code, 200);
     CHECK(strstr(resp, "<form method=\"post\" action=\"/settings\">") != NULL);
-    CHECK(strstr(resp, "href=\"/logout\">Log out</a>") != NULL);
+    CHECK(strstr(resp, "href=\"/logout\">Logout</a>") != NULL);
     snprintf(hdr, sizeof hdr, "Cookie: sid=%s\r\n", sid);
     CHECK_EQ_I(post(hdr, "rings=6"), 303);
     CHECK_EQ_I(C.rings, 6);

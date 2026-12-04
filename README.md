@@ -32,7 +32,8 @@ the stock firmware stays in the box, one click away.
   is offered first; 128-bit keys, or 40/56-bit for Windows 9x/ME without
   the 128-bit upgrade), NAT to the
   network on the Ethernet port, DNS handed to the
-  caller.
+  caller. Logins can go to a RADIUS server first, with the box's own user
+  list behind it (below).
 - Telephony the way an exchange does it: dial tone, tone or pulse dialling,
   ringing tone, busy, a number per port (North American or European tones).
 - A service per port:
@@ -66,14 +67,16 @@ the stock firmware stays in the box, one click away.
   (1 800 227 3425), on every port, whatever its service: see below.
 - Numbers that connect straight to a service, raw or over telnet: your own
   and Netstalgia's (a game server, a text service): see below.
-- A web interface ("Nestaliga") for all of it, in four sections: Status
-  (dashboard, calls), Phone (line, modem, users), Services (bulletin boards,
-  numbers to services) and System (network, system, firmware), with a
-  Consoles page (the
-  Dreamcast switches and the Saturn matchmaking switch) when a port uses one
-  of those services. The pages follow the box: both phone ports on an HT802,
-  a single port on a one-port box.
-- A plain-text diagnostics page at **`/log`** (behind the same login): the
+- A web interface, **V.9x-OS**, for all of it, laid out as a router's set-up
+  pages: six tabs (Status, Phone Lines, Modem, Users, Services,
+  Administration), and down the left the box's lamps, its lines at a glance
+  and the pages of the tab. It has a Consoles page (the Dreamcast switches
+  and the Saturn matchmaking switch) when a port uses one of those services,
+  follows the box (both phone ports on an HT802, a single port on a one-port
+  box), comes light or dark (the browser's choice, or the switch in its
+  header), and fits a phone as well as a wide screen. See below.
+- A **System Log** page under Status, and the same as a plain-text file at
+  **`/log`** (behind the same login, Download log on the page): the
   box's recent log and the kernel's, to read or save and attach to a bug
   report, so a board that misbehaves need not be opened for a serial console.
   Nothing leaves the box on its own; the owner chooses to share the file.
@@ -93,6 +96,21 @@ the stock firmware stays in the box, one click away.
   if so, offers it on the Firmware page with one-click install. It contacts
   no one until you turn it on, and installs nothing without a click. See
   [FLASHING.md](FLASHING.md).
+
+## The web interface
+
+Open the box's address in a browser. These are the real pages of an HT802
+on the bench, during a V.92 call that logged in through RADIUS.
+
+![The Status page during a call: Line 2 connected at 54666 / 40000 bit/s, the lamps, the recent calls](docs/img/webui-status.png)
+
+| | |
+|---|---|
+| ![The same page in the dark look](docs/img/webui-status-dark.png) | ![On a phone: the tabs scroll, the lines at a glance on one strip](docs/img/webui-phone.png) |
+| ![The login](docs/img/webui-login.png) | ![Users > RADIUS](docs/img/webui-radius.png) |
+
+Every page carries the light and dark switch in its header (Auto follows the
+browser). No page needs a script; none fetches anything from elsewhere.
 
 ## 1 800 BBS DIAL
 
@@ -276,12 +294,71 @@ directory shows names and numbers. Off by default: a PPP program that waits
 for the box to speak first needs it off. The menu is shared with
 Netstalgia's own dial-in (`term/`).
 
+## RADIUS
+
+The PPP logins can be checked by a RADIUS server (RFC 2865) as well as by
+the box's own user list. It is **off until you turn it on**, on the RADIUS
+page beside Users (or `[radius]` in the config file): the server's address,
+its port (1812), the shared secret, how long to wait for an answer (3 s)
+and how many times to ask (2).
+
+The order: each login goes to the server first. When it accepts, the
+caller is in. When it rejects the login, or does not answer within the
+wait times the tries, the user list on the Users page decides, so a user
+listed there can always log in, server or no server. With RADIUS on, the
+list may be empty. The line never waits for the server: other calls and
+the pages go on while it thinks.
+
+All four logins work through it: PAP (User-Password), CHAP-MD5
+(CHAP-Password and CHAP-Challenge), MS-CHAP v1 and MS-CHAPv2 (Microsoft's
+attributes of RFC 2548). For MS-CHAPv2 the server's MS-CHAP2-Success is
+what the caller gets back, and MPPE is keyed from its MS-MPPE-Send-Key and
+-Recv-Key (v1: MS-CHAP-MPPE-Keys), so encryption works as with the list.
+Every request carries a Message-Authenticator (first), and every answer must
+carry a right one too, checked before anything else in it, then its Response
+Authenticator; one that does not check out is dropped as if it never came
+(so a server that never sends one counts as not answering). This is the
+defence against BlastRADIUS (CVE-2024-3596), a forged answer that would let
+a caller in. For an old server that cannot send it, "Require
+Message-Authenticator" on the RADIUS page (`require_message_authenticator`)
+can be turned off; keep it on otherwise. The box
+names itself `v90d` (NAS-Identifier) and sends its LAN address, the port
+(NAS-Port 1 or 2, Async), Service-Type Framed-User, Framed-Protocol PPP and
+the number dialled (Called-Station-Id). A WebTV box's built-in login is
+never sent.
+
+The daemon's log has a line for each login that went to the server, such as
+`login "alice" (PAP): RADIUS rejected, local list accepted`, and each call's
+log says the same ("Login:").
+
+With FreeRADIUS 3, for a box at 192.168.1.2:
+
+    # clients.conf
+    client v90d {
+        ipv4addr = 192.168.1.2
+        secret = the-shared-secret
+        require_message_authenticator = yes
+    }
+
+    # mods-config/files/authorize (the "users" file)
+    alice   Cleartext-Password := "wonderland"
+
+A cleartext (or NT-Password) entry serves all four logins; `mschap` and
+`chap` are in the default site's authorize and authenticate sections, and
+`mschap` sends the MPPE keys (`use_mppe = yes`, its default). FreeRADIUS
+3.2.5 and later put a Message-Authenticator in every answer; an older one
+may not, and its answers then count as none until it is upgraded or the
+switch above is turned off. `radiusd -X`
+shows each request. Before dialling, `radtest alice wonderland 127.0.0.1 0
+testing123` on the server itself (localhost is a client there by default)
+checks the users file.
+
 ## The dial-out modem (HT813)
 
 The HT813 has a LINE (FXO) jack as well as its phone jack. There, v90d is
 also a modem for a computer on your network to dial out with, reached over
 TCP on the box's address (the box is on its WAN and LAN jacks alike). It is
-**off until you turn it on**: under Phone > Modem (FXO) in the web pages,
+**off until you turn it on**: under Phone Lines > Modem (FXO) in the web pages,
 give one or both of its services a TCP port (0 is off). The examples below
 use 2218 and 2217. The modem itself is set by AT commands, as below.
 
@@ -312,9 +389,14 @@ The commands:
 | `AT+MS=V90` | the modulations offered: `V90`, `V34` (the default), `V32B`, `V22B`, `V22`, `V21`, each with those below it; `AT+MS?` shows it |
 | `ATE`, `ATV`, `ATQ`, `ATZ`, `AT&F`, `AT&D`, `ATI`, `A/` | as on any Hayes modem |
 | `ATSn=v`, `ATSn?` | S0 rings to answer, S7 seconds to connect (50), S8 the comma (2), S12 the guard time |
+| `ATI6` | the call, this one or the last, as a US Robotics modem's link diagnostics: characters, octets and V.42 blocks each way, blocks resent, retrains, the modulation, protocol and compression, both rates (`Speed 49333/31200`, from / to the far end), SNR, how long, and why it ended |
+| `AT\V1`, `AT\V0` | the `CONNECT` line: `\V1` (the default) the single-line form, `CONNECT 49333/ARQ/V90/LAPM/V42BIS`; `\V0` the rate alone, `CONNECT 49333` |
 
-V.42 and V.42bis are used when the far end has them, and `CONNECT` gives
-the rate. Results so far are in [BOARDS.md](BOARDS.md) (the HT813): V.90
+V.42 and V.42bis are used when the far end has them. `CONNECT` gives the
+rate from the far end, then (with `\V1`) `/ARQ` when V.42 is up, the
+modulation (`V90`, `V34`, `V32`, `V22BIS`, ...), and `/LAPM` with
+`/V42BIS` or `/V44` when compression is on; a call without error
+control reads `CONNECT 19200/V34`. Results so far are in [BOARDS.md](BOARDS.md) (the HT813): V.90
 at about 40 000 bit/s down when dialling v90d on another box.
 
 ## What it is made of
@@ -455,7 +537,7 @@ make -C fw test-release # the firmware file, the flash tools and the loader agai
 | `ppp/` | the PPP server |
 | `tel/` | tones, dialling, the call's life |
 | `dce/` | modem, link layer and PPP tied into one call |
-| `srv/` | the daemon: calls, network, NAT, the per-port services, the bulletin board and service calls |
+| `srv/` | the daemon: calls, network, NAT, the per-port services, the bulletin board and service calls, the RADIUS client |
 | `term/` | the terminal menu: screen, art, the BBS directory and the Telnet BBS Guide's details (shared with Netstalgia) |
 | `lists/` | Netstalgia's signed lists in the image: the bulletin boards, the numbers to services |
 | `cfg/` | settings, status and the web interface |

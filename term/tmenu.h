@@ -39,6 +39,11 @@ typedef struct { char node[4], who[24], where[26], speed[14]; int minutes, you, 
 typedef struct {
     void *ctx;
     const char *title;            /* the bars' name: "NETSTALGIA ONLINE" */
+    const char *mark;             /* the opening screen's wordmark; NULL: "NETSTALGIA" */
+    const char *tagline[2];       /* under the wordmark; NULL: "O  N  L  I  N  E" over
+                                     "unlimited dial-up Internet" (and "since 1999") */
+    const char *name;             /* in "Welcome to ..." and "Thanks for calling ...";
+                                     NULL: "Netstalgia Online" */
     const char *dialed;           /* "6387825442": the opening screen's ATDT line */
     const char *connect;          /* "CONNECT 50666/V90/LAPM/V44" */
     const char *node;             /* "Node 3" */

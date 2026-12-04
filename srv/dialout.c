@@ -58,11 +58,42 @@ static void logm(dialout_t *d, const char *fmt, ...)
     d->log(d->ctx, m);
 }
 
+/* AT\V1's CONNECT names, as the common single-line form has them (US
+ * Robotics' "CONNECT 49333/ARQ/V90/LAPM/V42BIS"); NULL: none */
+static const char *conn_name(int m)
+{
+    switch (m) {
+    case V90M_CONN_V21: return "V21";
+    case V90M_CONN_V22: return "V22";
+    case V90M_CONN_V22BIS: return "V22BIS";
+    case V90M_CONN_V23: return "V23";
+    case V90M_CONN_V32BIS: return "V32";
+    case V90M_CONN_V34: return "V34";
+    case V90M_CONN_V90: return "V90";
+    case V90M_CONN_V92: return "V92";
+    case V90M_CONN_BELL103: return "B103";
+    case V90M_CONN_BELL212A: return "B212";
+    case V90M_CONN_X2: return "X2";
+    case V90M_CONN_K56FLEX: return "K56";
+    case V90M_CONN_HST: return "HST";
+    default: return NULL;
+    }
+}
+
 static void result(dialout_t *d, int code)
 {
-    char b[48];
+    char b[96];
     if (d->quiet || d->silent) return;
-    if (code == R_CONNECT && d->verbose && d->rate > 0) snprintf(b, sizeof b, "\r\nCONNECT %d\r\n", d->rate);
+    if (code == R_CONNECT && d->verbose && d->rate > 0 && d->detail) {
+        /* rate[/ARQ]/modulation[/LAPM[/V42BIS|V44]] */
+        const dce_status_t *s = &d->ds;
+        const char *name = conn_name(s->modulation);
+        snprintf(b, sizeof b, "\r\nCONNECT %d%s%s%s%s%s\r\n", d->rate,
+                 s->error_control ? "/ARQ" : "", name ? "/" : "", name ? name : "",
+                 s->error_control ? "/LAPM" : "",
+                 !s->error_control || !(s->comp_tx || s->comp_rx) ? "" : s->comp_alg == V90M_EC_COMP_V44 ? "/V44" : "/V42BIS");
+    }
+    else if (code == R_CONNECT && d->verbose && d->rate > 0) snprintf(b, sizeof b, "\r\nCONNECT %d\r\n", d->rate);
     else if (d->verbose) snprintf(b, sizeof b, "\r\n%s\r\n", RTEXT[code]);
     else snprintf(b, sizeof b, "%d\r", code);
     outs(d, b);
@@ -73,7 +104,7 @@ static void defaults(dialout_t *d)
     memset(d->s, 0, sizeof d->s);
     d->s[S_ESC] = '+'; d->s[S_CR] = 13; d->s[S_LF] = 10; d->s[S_BS] = 8;
     d->s[6] = 2; d->s[S_CARRIER] = 50; d->s[S_COMMA] = 2; d->s[10] = 14; d->s[S_GUARD] = 50;
-    d->echo = 1; d->verbose = 1; d->quiet = 0; d->dtr_mode = 2;
+    d->echo = 1; d->verbose = 1; d->quiet = 0; d->dtr_mode = 2; d->detail = 1;
     /* V.34 and below: a calling V.90 modem that finds no PCM
      * constellation to fit the line clears the call down rather than
      * falling back to V.34 (BOARDS.md), so on an unknown line V.34 is the
@@ -92,6 +123,7 @@ void dialout_init(dialout_t *d, const dce_cfg_t *base, dialout_out_fn o, dialout
 static void raw_rx(void *ctx, const uint8_t *oct, size_t n)
 {
     dialout_t *d = ctx;
+    d->chars_rx += n;
     if (d->state == DIALOUT_ONLINE) d->out(d->ctx, oct, n);
     /* commands (after +++) or ending: the far end's octets are dropped */
 }
@@ -115,6 +147,9 @@ static void start_call(dialout_t *d, int answer)
     d->tx_head = d->tx_n = 0;
     d->plus = 0;
     d->rate = 0;
+    d->chars_tx = d->chars_rx = 0;
+    d->snr_db10 = -1;
+    d->ec_seen = d->comp_seen = 0;
     d->state = DIALOUT_CONNECTING;
     d->st_n = 0;
     d->deadline = MS((uint32_t)d->s[S_CARRIER] * 1000u);
@@ -144,6 +179,42 @@ static void hang_up(dialout_t *d)
 }
 
 /* ---- commands ---- */
+
+static void hms(char *b, size_t n, uint32_t ms)
+{
+    uint32_t t = ms / 1000;
+    snprintf(b, n, "%02u:%02u:%02u", (unsigned)(t / 3600), (unsigned)(t / 60 % 60), (unsigned)(t % 60));
+}
+
+/* ATI6: the call, this one or the last, laid out as US Robotics' link
+ * diagnostics. Chars are the host's octets, octets the line's (V.42's frames
+ * and all), blocks LAPM's I frames. */
+static void ati6(dialout_t *d)
+{
+    const dce_status_t *s = &d->ds;
+    dce_stop_t st;
+    char b[128], t1[16], t2[16];
+    unsigned stops = d->ds.call_ms || d->in_call ? dce_last_stop(&d->dce, &st) : 0;
+    const char *comp = d->comp_seen == 2 ? "V.44" : d->comp_seen == 1 ? "V.42bis" : "None";
+    if (!d->in_call && !s->call_ms) { outs(d, "\r\nNo call yet\r\n"); return; }
+    snprintf(b, sizeof b, "\r\nChars sent    %10lu      Chars received   %10lu\r\n", d->chars_tx, d->chars_rx); outs(d, b);
+    snprintf(b, sizeof b, "Octets sent   %10lu      Octets received  %10lu\r\n",
+             (unsigned long)(s->line_bits_tx / 8), (unsigned long)(s->line_bits_rx / 8)); outs(d, b);
+    snprintf(b, sizeof b, "Blocks sent   %10lu      Blocks received  %10lu\r\n", s->lapm_tx_i, s->lapm_rx_i); outs(d, b);
+    snprintf(b, sizeof b, "Blocks resent %10lu\r\n\r\n", s->lapm_retx); outs(d, b);
+    snprintf(b, sizeof b, "Retrains      %10u      Blers            %10lu\r\n", stops, s->lapm_rx_bad); outs(d, b);
+    snprintf(b, sizeof b, "Link timeouts %10lu\r\n\r\n", s->lapm_t401_expiries); outs(d, b);
+    snprintf(b, sizeof b, "Modulation      %s\r\n", s->modulation ? v90m_conn_name(s->modulation) : "None"); outs(d, b);
+    snprintf(b, sizeof b, "Protocol        %s\r\n", d->ec_seen ? "LAPM" : "None"); outs(d, b);
+    snprintf(b, sizeof b, "Data compression %s\r\n", comp); outs(d, b);
+    snprintf(b, sizeof b, "Speed           %d/%d\r\n", s->rx_bitrate, s->bitrate); outs(d, b);
+    if (d->snr_db10 >= 0) { snprintf(b, sizeof b, "SNR             %d.%d dB\r\n", d->snr_db10 / 10, d->snr_db10 % 10); outs(d, b); }
+    if (s->rtd > 0) { snprintf(b, sizeof b, "Round trip      %d ms\r\n", s->rtd / 8); outs(d, b); }
+    hms(t1, sizeof t1, s->call_ms); hms(t2, sizeof t2, s->online_ms);
+    snprintf(b, sizeof b, "%s    %s\r\n\r\nOnline          %s\r\n", d->in_call && d->state != DIALOUT_HANGUP ? "Current call" : "Last call   ", t1, t2);
+    outs(d, b);
+    if (!d->in_call) { snprintf(b, sizeof b, "Disconnect reason is %s\r\n", dce_end_name(s->end_reason)); outs(d, b); }
+}
 
 static int number(const char **p)
 {
@@ -212,6 +283,7 @@ static void command(dialout_t *d, const char *line)
             break;
         case 'I':
             v = number(&p);
+            if (v == 6) { if (d->verbose) ati6(d); break; }
             snprintf(b, sizeof b, "\r\n%s\r\n", v == 0 ? "v90d" : "v90d dial-out modem, HT813 FXO");
             if (d->verbose) outs(d, b);
             break;
@@ -235,7 +307,12 @@ static void command(dialout_t *d, const char *line)
             else if (e == 'D') d->dtr_mode = v;
             break;
         }
-        case '\\': case '%':
+        case '\\':
+            if (*p == 'V' || *p == 'v') { p++; d->detail = number(&p) != 0; break; }
+            if (*p) p++;
+            (void)number(&p);
+            break;
+        case '%':
             if (*p) p++;
             (void)number(&p);
             break;
@@ -429,6 +506,12 @@ static void ringing(dialout_t *d, int line)
 static void call_block(dialout_t *d)
 {
     dce_get_status(&d->dce, &d->ds);
+    /* what the status forgets at the end, kept for ATI6 */
+    if (d->ds.snr_db10 >= 0) d->snr_db10 = d->ds.snr_db10;
+    if (d->ds.error_control) {
+        d->ec_seen = 1;
+        if (d->ds.comp_tx || d->ds.comp_rx) d->comp_seen = d->ds.comp_alg == V90M_EC_COMP_V44 ? 2 : 1;
+    }
     if (d->state == DIALOUT_CONNECTING && d->ds.state >= DCE_ONLINE && d->ds.state < DCE_CLOSING) {
         d->rate = d->ds.rx_bitrate > 0 ? d->ds.rx_bitrate : d->ds.bitrate;
         d->state = DIALOUT_ONLINE;
@@ -452,6 +535,7 @@ static void call_block(dialout_t *d)
             if (!k) break;
             d->tx_head = (d->tx_head + k) % DIALOUT_TXQ;
             d->tx_n -= k;
+            d->chars_tx += k;
         }
     }
 }

@@ -11,5 +11,7 @@ void tart_planet(tscr *s, int cx, int cy, int r);
 /* the wordmark "NETSTALGIA" from pixel (x, y), 7 pixels high with a shadow;
  * returns its width in pixels */
 int  tart_wordmark(tscr *s, int x, int y);
+/* the same with a wordmark of its own: capitals, digits, "." and "-" */
+int  tart_wordmark_text(tscr *s, int x, int y, const char *word);
 
 #endif

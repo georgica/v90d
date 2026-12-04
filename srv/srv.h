@@ -57,7 +57,7 @@ typedef void (*srv_raw_fn)(void *ctx, const uint8_t *oct, size_t n);
  * one of its numbers, 1 = it begins one, 0 = neither (cfg_svc_number_begins) */
 typedef int (*srv_svc_fn)(const char *dialed);
 
-typedef struct {
+typedef struct srv {
     cfg_t      cfg;             /* in force for the current / next call */
     cfg_t      next; int have_next;
     tel_t      tel;
@@ -94,6 +94,9 @@ typedef struct {
     int        protoweb_ok;     /* the box has the archive gateway: SRV_PROTOWEB answers */    uint8_t    entropy[32]; size_t entropy_n;   /* srv_set_entropy: for the next call's PPP */
     int        protoweb;        /* the call in progress came in on SRV_PROTOWEB */
     int        webtv;           /* the call in progress is a WebTV box's (srv_webtv) */
+    /* srv_set_login_check: a login handed to the owner first (RADIUS) */
+    int      (*login_fn)(void *ctx, struct srv *s, const ppp_login_t *l);
+    void      *login_ctx;
     uint8_t    pkt[1500];
 } srv_t;
 
@@ -246,6 +249,23 @@ void    srv_set_entropy(srv_t *s, const uint8_t *b, size_t n);
 int     srv_protoweb(const srv_t *s);
 /* 1 while a caller has IP up (packets can be sent to it) */
 int     srv_ip_up(const srv_t *s);
+
+/* Each PPP login of a call, before the user list (ppp.h, check_cb): fn is
+ * shown it (with the ctx given here) and answers PPP_CHECK_PENDING, the
+ * verdict to come through srv_login_done with l->serial, or
+ * PPP_CHECK_LOCAL, the user list at once. The daemon's RADIUS client
+ * (srv/radsvc.h) is fn. Never asked about a WebTV box's login. NULL (the
+ * default): the user list alone. Taken at the start of each call. */
+typedef int (*srv_login_fn)(void *ctx, srv_t *s, const ppp_login_t *l);
+void    srv_set_login_check(srv_t *s, srv_login_fn fn, void *ctx);
+/* the verdict on login serial (ppp_auth_done; ignored once that login is
+ * no longer waiting: the call ended, or another took its place) */
+void    srv_login_done(srv_t *s, uint32_t serial, int verdict, const ppp_login_keys_t *k);
+/* the serial of the call's login waiting for srv_login_done, 0 = none */
+uint32_t srv_login_pending(const srv_t *s);
+/* how the call in progress (or the last one) logged in, ST_LOGIN_*
+ * (status.h), from its PPP's counters */
+int     srv_login_how(const srv_t *s);
 
 /* transmit level: dBm0 to the RMS the modem wants (16-bit sample units) */
 int     srv_level_rms(int dbm0);

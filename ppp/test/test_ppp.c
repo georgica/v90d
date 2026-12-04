@@ -1137,6 +1137,324 @@ static void test_pap(void)
 /* encryption required but the login was PAP (allowed by the configuration):
  * there are no MPPE keys, so the link ends instead of opening IPCP and then
  * carrying nothing */
+/* ---- logins checked elsewhere first (check_cb, ppp_auth_done) ---- */
+
+static ppp_login_t asked;           /* the last login check_cb was shown */
+static uint8_t asked_user[64], asked_val[128], asked_chal[16];
+static int asked_n, check_answer = PPP_CHECK_PENDING;
+static int on_check(void *ctx, const ppp_login_t *l)
+{
+    (void)ctx;
+    asked_n++;
+    asked = *l;
+    memcpy(asked_user, l->user, l->ulen); asked.user = asked_user;
+    memcpy(asked_val, l->value, l->vlen); asked.value = asked_val;
+    if (l->clen) { memcpy(asked_chal, l->challenge, l->clen); asked.challenge = asked_chal; }
+    return check_answer;
+}
+
+static void pending_cfg(ppp_config_t *c, unsigned auth)
+{
+    base_cfg(c);
+    c->auth = auth;
+    c->check_cb = on_check;
+    asked_n = 0;
+    check_answer = PPP_CHECK_PENDING;
+}
+
+static void test_pending_pap(void)
+{
+    ppp_config_t c;
+    frame_t *f;
+    uint32_t serial;
+    int i;
+
+    /* accepted elsewhere: a name the user table does not know */
+    pending_cfg(&c, PPP_AUTH_PAP);
+    start(&c);
+    lcp_up(peer_lcp, sizeof peer_lcp);
+    pap_request(7, "zed", "radius-only");
+    pull();
+    CHECK_EQ_I(asked_n, 1);
+    CHECK_EQ_I(asked.method, PPP_AUTH_PAP);
+    CHECK_EQ_I(asked.id, 7);
+    CHECK(asked.ulen == 3 && memcmp(asked.user, "zed", 3) == 0);
+    CHECK(asked.vlen == 11 && memcmp(asked.value, "radius-only", 11) == 0);
+    CHECK(asked.clen == 0);
+    CHECK(find(PPP_PROTO_PAP, 0) == NULL);           /* no answer yet */
+    serial = ppp_auth_pending(&S);
+    CHECK(serial != 0 && serial == asked.serial);
+    CHECK_EQ_I(status()->phase, PPP_PHASE_AUTHENTICATE);
+    /* the peer repeats itself with a new identifier: no second check, and
+     * time passes with no timeout and nothing sent */
+    pap_request(8, "zed", "radius-only");
+    for (i = 0; i < 100; i++) ppp_tick(&S, 1000);
+    pull();
+    CHECK_EQ_I(asked_n, 1);
+    CHECK(find(PPP_PROTO_PAP, 0) == NULL);
+    CHECK_EQ_I(status()->phase, PPP_PHASE_AUTHENTICATE);
+    /* a stale verdict (another serial) is ignored */
+    ppp_auth_done(&S, serial + 1, PPP_LOGIN_ACCEPT, NULL);
+    pull();
+    CHECK(find(PPP_PROTO_PAP, 0) == NULL);
+    ppp_auth_done(&S, serial, PPP_LOGIN_ACCEPT, NULL);
+    pull();
+    f = find(PPP_PROTO_PAP, 2);
+    CHECK(f && f->d[1] == 8);                         /* the latest identifier */
+    CHECK_EQ_I(status()->phase, PPP_PHASE_NETWORK);
+    CHECK(strcmp(status()->peer_name, "zed") == 0);
+    CHECK_EQ_I(status()->counters.auth_via, PPP_LOGIN_ACCEPT);
+    CHECK_EQ_I(status()->counters.auth_result, 1);
+    CHECK_EQ_I(ppp_auth_pending(&S), 0);
+    /* once done, a repeat gets the same answer and no new check */
+    pap_request(9, "zed", "radius-only");
+    pull();
+    CHECK(find(PPP_PROTO_PAP, 2) != NULL);
+    CHECK_EQ_I(asked_n, 1);
+    /* a second verdict changes nothing */
+    ppp_auth_done(&S, serial, PPP_LOGIN_REJECT, NULL);
+    pull();
+    CHECK(find(PPP_PROTO_PAP, 0) == NULL);
+    CHECK_EQ_I(status()->phase, PPP_PHASE_NETWORK);
+
+    /* rejected there, the user table accepts: a user of ours always gets in */
+    ppp_lower_down(&S);
+    ppp_lower_up(&S);
+    lcp_up(peer_lcp, sizeof peer_lcp);
+    pap_request(3, "bob", "s3cret~}");
+    pull();
+    CHECK(find(PPP_PROTO_PAP, 0) == NULL);
+    ppp_auth_done(&S, asked.serial, PPP_LOGIN_REJECT, NULL);
+    pull();
+    CHECK(find(PPP_PROTO_PAP, 2) != NULL);
+    CHECK_EQ_I(status()->phase, PPP_PHASE_NETWORK);
+    CHECK_EQ_I(status()->counters.auth_via, PPP_LOGIN_REJECT);
+    CHECK_EQ_I(status()->counters.auth_result, 1);
+
+    /* no answer there, and the user table refuses: Nak, link closed */
+    ppp_lower_down(&S);
+    ppp_lower_up(&S);
+    lcp_up(peer_lcp, sizeof peer_lcp);
+    pap_request(4, "bob", "wrong");
+    pull();
+    ppp_auth_done(&S, asked.serial, PPP_LOGIN_NO_ANSWER, NULL);
+    pull();
+    f = find(PPP_PROTO_PAP, 3);
+    CHECK(f && f->d[1] == 4);
+    CHECK_EQ_I(status()->phase, PPP_PHASE_TERMINATE);
+    CHECK_EQ_I(status()->end_reason, PPP_END_AUTH_FAILED);
+    CHECK_EQ_I(status()->counters.auth_via, PPP_LOGIN_NO_ANSWER);
+    CHECK_EQ_I(status()->counters.auth_result, 2);
+    CHECK_EQ_I(status()->counters.auth_why, PPP_AUTH_WHY_SECRET);
+
+    /* the link goes down while the check runs: the late verdict is ignored */
+    ppp_lower_down(&S);
+    ppp_lower_up(&S);
+    lcp_up(peer_lcp, sizeof peer_lcp);
+    pap_request(5, "bob", "s3cret~}");
+    pull();
+    serial = ppp_auth_pending(&S);
+    CHECK(serial != 0);
+    ppp_lower_down(&S);
+    CHECK_EQ_I(ppp_auth_pending(&S), 0);
+    ppp_auth_done(&S, serial, PPP_LOGIN_ACCEPT, NULL);
+    CHECK_EQ_I(status()->phase, PPP_PHASE_DEAD);
+    CHECK_EQ_I(status()->authenticated, 0);
+
+    /* check_cb may decline: checked here at once, as without it */
+    ppp_lower_up(&S);
+    lcp_up(peer_lcp, sizeof peer_lcp);
+    check_answer = PPP_CHECK_LOCAL;
+    pap_request(6, "bob", "s3cret~}");
+    pull();
+    CHECK(find(PPP_PROTO_PAP, 2) != NULL);
+    CHECK_EQ_I(status()->counters.auth_via, PPP_LOGIN_LOCAL);
+    CHECK_EQ_I(ppp_auth_pending(&S), 0);
+
+    /* a password longer than a RADIUS one may be is never sent there */
+    ppp_lower_down(&S);
+    ppp_lower_up(&S);
+    lcp_up(peer_lcp, sizeof peer_lcp);
+    check_answer = PPP_CHECK_PENDING;
+    asked_n = 0;
+    {
+        char longpw[PPP_LOGIN_VAL_MAX + 2];
+        memset(longpw, 'x', sizeof longpw - 1); longpw[sizeof longpw - 1] = 0;
+        pap_request(1, "bob", longpw);
+    }
+    pull();
+    CHECK_EQ_I(asked_n, 0);
+    CHECK(find(PPP_PROTO_PAP, 3) != NULL);
+}
+
+static void test_pending_chap(void)
+{
+    ppp_config_t c;
+    frame_t *ch, *f;
+    int i;
+
+    /* CHAP-MD5: the check is shown the Value and our challenge */
+    pending_cfg(&c, PPP_AUTH_CHAP);
+    start(&c);
+    lcp_up(peer_lcp, sizeof peer_lcp);
+    ch = find(PPP_PROTO_CHAP, 1);
+    CHECK(ch != NULL);
+    if (!ch) return;
+    {
+        frame_t chal = *ch;
+        chap_answer(&chal, "alice", "wonderland");
+        pull();
+        CHECK_EQ_I(asked_n, 1);
+        CHECK_EQ_I(asked.method, PPP_AUTH_CHAP);
+        CHECK_EQ_I(asked.id, chal.d[1]);
+        CHECK(asked.vlen == 16 && asked.clen == 16 && memcmp(asked.challenge, chal.d + 5, 16) == 0);
+        CHECK(asked.ulen == 5 && memcmp(asked.user, "alice", 5) == 0);
+        CHECK(find(PPP_PROTO_CHAP, 0) == NULL);
+        /* a repeated Response starts nothing; no challenge goes out again
+         * however long the check takes */
+        chap_answer(&chal, "alice", "wonderland");
+        for (i = 0; i < 60; i++) ppp_tick(&S, 1000);
+        pull();
+        CHECK_EQ_I(asked_n, 1);
+        CHECK(find(PPP_PROTO_CHAP, 0) == NULL);
+        CHECK_EQ_I(status()->phase, PPP_PHASE_AUTHENTICATE);
+    }
+    /* rejected there: the user table checks the same Value and accepts */
+    ppp_auth_done(&S, asked.serial, PPP_LOGIN_REJECT, NULL);
+    pull();
+    f = find(PPP_PROTO_CHAP, 3);
+    CHECK(f != NULL);
+    CHECK_EQ_I(status()->phase, PPP_PHASE_NETWORK);
+    CHECK_EQ_I(status()->counters.auth_via, PPP_LOGIN_REJECT);
+
+    /* MS-CHAPv2 accepted there: the Success carries the server's answer and
+     * MPPE is keyed from the keys it sent, for a name we do not know */
+    pending_cfg(&c, PPP_AUTH_MSCHAPV2);
+    start(&c);
+    lcp_up(peer_lcp, sizeof peer_lcp);
+    ch = find(PPP_PROTO_CHAP, 1);
+    CHECK(ch != NULL);
+    if (!ch) return;
+    mschap2_answer_as(ch, "CORP\\zed", "zed", "elsewhere");
+    pull();
+    CHECK_EQ_I(asked_n, 1);
+    CHECK_EQ_I(asked.method, PPP_AUTH_MSCHAPV2);
+    CHECK(asked.vlen == 49 && asked.clen == 16);
+    CHECK(asked.ulen == 8 && memcmp(asked.user, "CORP\\zed", 8) == 0);   /* as sent */
+    {
+        ppp_login_keys_t k;
+        memset(&k, 0, sizeof k);
+        /* an accept without the authenticator response is no use: the
+         * user table then decides (and does not know zed) */
+        ppp_auth_done(&S, asked.serial, PPP_LOGIN_ACCEPT, &k);
+        pull();
+        CHECK(find(PPP_PROTO_CHAP, 4) != NULL);
+        CHECK_EQ_I(status()->counters.auth_via, PPP_LOGIN_REJECT);
+        CHECK_EQ_I(status()->counters.auth_result, 2);
+
+        start(&c);
+        lcp_up(peer_lcp, sizeof peer_lcp);
+        ch = find(PPP_PROTO_CHAP, 1);
+        CHECK(ch != NULL);
+        if (!ch) return;
+        mschap2_answer_as(ch, "CORP\\zed", "zed", "elsewhere");
+        pull();
+        k.has_resp = 1;
+        memcpy(k.auth_resp, "S=0123456789ABCDEF0123456789ABCDEF01234567", 42);
+        k.has_keys = 1;
+        for (i = 0; i < 16; i++) { k.send[i] = (uint8_t)(0x40 + i); k.recv[i] = (uint8_t)(0x80 + i); }
+        ppp_auth_done(&S, asked.serial, PPP_LOGIN_ACCEPT, &k);
+        pull();
+        f = find(PPP_PROTO_CHAP, 3);
+        CHECK(f && f->n >= 4 + 42 && memcmp(f->d + 4, k.auth_resp, 42) == 0);
+        CHECK_EQ_I(status()->phase, PPP_PHASE_NETWORK);
+        CHECK(strcmp(status()->peer_name, "zed") == 0);
+        CHECK_EQ_I(S.mppe_have, 1);
+        CHECK(memcmp(S.mppe_send, k.send, 16) == 0 && memcmp(S.mppe_recv, k.recv, 16) == 0);
+        CHECK(memcmp(S.mppe_short_send, k.send, 8) == 0 && memcmp(S.mppe_short_recv, k.recv, 8) == 0);
+    }
+
+    /* MS-CHAPv2 with no answer there: alice is checked here, with her keys
+     * made here as ever */
+    start(&c);
+    lcp_up(peer_lcp, sizeof peer_lcp);
+    ch = find(PPP_PROTO_CHAP, 1);
+    CHECK(ch != NULL);
+    if (!ch) return;
+    mschap2_answer(ch, "alice", "wonderland");
+    pull();
+    ppp_auth_done(&S, asked.serial, PPP_LOGIN_NO_ANSWER, NULL);
+    pull();
+    f = find(PPP_PROTO_CHAP, 3);
+    CHECK(f && f->d[4] == 'S' && f->d[5] == '=');
+    CHECK_EQ_I(status()->counters.auth_via, PPP_LOGIN_NO_ANSWER);
+    CHECK_EQ_I(S.mppe_have, 1);
+
+    /* MS-CHAP v1 accepted there: the 128-bit start key from the NT hash's
+     * hash and our challenge, the short one the LAN Manager key; the same as
+     * the user table would make for that password */
+    pending_cfg(&c, PPP_AUTH_MSCHAPV1);
+    start(&c);
+    lcp_up(peer_lcp, sizeof peer_lcp);
+    ch = find(PPP_PROTO_CHAP, 1);
+    CHECK(ch != NULL);
+    if (!ch) return;
+    CHECK_EQ_I(ch->d[4], 8);
+    mschap1_answer(ch, "zed", "elsewhere", 1);
+    pull();
+    CHECK(asked.vlen == 49 && asked.clen == 8);
+    {
+        ppp_login_keys_t k;
+        uint8_t h[16], want[16], want8[16];
+        memset(&k, 0, sizeof k);
+        k.has_keys = 1;
+        ppp_lm_password_hash((const uint8_t *)"elsewhere", 9, h);
+        memcpy(k.lm_key, h, 8);
+        ppp_nt_password_hash((const uint8_t *)"elsewhere", 9, h);
+        ppp_md4(h, 16, k.nt_key);
+        ppp_auth_done(&S, asked.serial, PPP_LOGIN_ACCEPT, &k);
+        pull();
+        CHECK(find(PPP_PROTO_CHAP, 3) != NULL);
+        ppp_mschap1_mppe_start((const uint8_t *)"elsewhere", 9, asked.challenge, 16, want);
+        ppp_mschap1_mppe_start((const uint8_t *)"elsewhere", 9, asked.challenge, 8, want8);
+        CHECK_EQ_I(S.mppe_have, 1);
+        CHECK(memcmp(S.mppe_send, want, 16) == 0 && memcmp(S.mppe_recv, want, 16) == 0);
+        CHECK(memcmp(S.mppe_short_send, want8, 8) == 0);
+    }
+
+    /* an MS-CHAP v1 answer from the LAN Manager hash alone never goes
+     * there: refused here, as it always was */
+    pending_cfg(&c, PPP_AUTH_MSCHAPV1);
+    start(&c);
+    lcp_up(peer_lcp, sizeof peer_lcp);
+    ch = find(PPP_PROTO_CHAP, 1);
+    CHECK(ch != NULL);
+    if (!ch) return;
+    mschap1_answer(ch, "alice", "wonderland", 0);
+    pull();
+    CHECK_EQ_I(asked_n, 0);
+    CHECK(find(PPP_PROTO_CHAP, 4) != NULL);
+    CHECK_EQ_I(status()->counters.auth_why, PPP_AUTH_WHY_LM_ONLY);
+    CHECK_EQ_I(status()->counters.auth_via, PPP_LOGIN_LOCAL);
+
+    /* a CHAP Value of the wrong length never goes there */
+    pending_cfg(&c, PPP_AUTH_CHAP);
+    start(&c);
+    lcp_up(peer_lcp, sizeof peer_lcp);
+    ch = find(PPP_PROTO_CHAP, 1);
+    CHECK(ch != NULL);
+    if (!ch) return;
+    {
+        uint8_t rsp[1 + 15 + 5];
+        rsp[0] = 15; memset(rsp + 1, 0x55, 15); memcpy(rsp + 16, "alice", 5);
+        push_cp(PPP_PROTO_CHAP, 2, ch->d[1], rsp, sizeof rsp);
+    }
+    pull();
+    CHECK_EQ_I(asked_n, 0);
+    CHECK(find(PPP_PROTO_CHAP, 4) != NULL);
+    CHECK_EQ_I(status()->counters.auth_why, PPP_AUTH_WHY_FORMAT);
+}
+
 static void test_encrypt_needs_keys(void)
 {
     ppp_config_t c;
@@ -2275,6 +2593,8 @@ int main(void)
     test_win98_detect();
     test_encrypt_needs_keys();
     test_pap();
+    test_pending_pap();
+    test_pending_chap();
     test_ipcp();
     test_data_and_lcp_codes();
     test_compression_and_accm();
