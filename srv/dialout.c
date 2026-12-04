@@ -57,11 +57,42 @@ static void logm(dialout_t *d, const char *fmt, ...)
     d->log(d->ctx, m);
 }
 
+/* AT\V1's CONNECT names, as the common single-line form has them (US
+ * Robotics' "CONNECT 49333/ARQ/V90/LAPM/V42BIS"); NULL: none */
+static const char *conn_name(int m)
+{
+    switch (m) {
+    case V90M_CONN_V21: return "V21";
+    case V90M_CONN_V22: return "V22";
+    case V90M_CONN_V22BIS: return "V22BIS";
+    case V90M_CONN_V23: return "V23";
+    case V90M_CONN_V32BIS: return "V32";
+    case V90M_CONN_V34: return "V34";
+    case V90M_CONN_V90: return "V90";
+    case V90M_CONN_V92: return "V92";
+    case V90M_CONN_BELL103: return "B103";
+    case V90M_CONN_BELL212A: return "B212";
+    case V90M_CONN_X2: return "X2";
+    case V90M_CONN_K56FLEX: return "K56";
+    case V90M_CONN_HST: return "HST";
+    default: return NULL;
+    }
+}
+
 static void result(dialout_t *d, int code)
 {
-    char b[48];
+    char b[96];
     if (d->quiet || d->silent) return;
-    if (code == R_CONNECT && d->verbose && d->rate > 0) snprintf(b, sizeof b, "\r\nCONNECT %d\r\n", d->rate);
+    if (code == R_CONNECT && d->verbose && d->rate > 0 && d->detail) {
+        /* rate[/ARQ]/modulation[/LAPM[/V42BIS|V44]] */
+        const dce_status_t *s = &d->ds;
+        const char *name = conn_name(s->modulation);
+        snprintf(b, sizeof b, "\r\nCONNECT %d%s%s%s%s%s\r\n", d->rate,
+                 s->error_control ? "/ARQ" : "", name ? "/" : "", name ? name : "",
+                 s->error_control ? "/LAPM" : "",
+                 !s->error_control || !(s->comp_tx || s->comp_rx) ? "" : s->comp_alg == V90M_EC_COMP_V44 ? "/V44" : "/V42BIS");
+    }
+    else if (code == R_CONNECT && d->verbose && d->rate > 0) snprintf(b, sizeof b, "\r\nCONNECT %d\r\n", d->rate);
     else if (d->verbose) snprintf(b, sizeof b, "\r\n%s\r\n", RTEXT[code]);
     else snprintf(b, sizeof b, "%d\r", code);
     outs(d, b);
@@ -72,7 +103,7 @@ static void defaults(dialout_t *d)
     memset(d->s, 0, sizeof d->s);
     d->s[S_ESC] = '+'; d->s[S_CR] = 13; d->s[S_LF] = 10; d->s[S_BS] = 8;
     d->s[6] = 2; d->s[S_CARRIER] = 50; d->s[S_COMMA] = 2; d->s[10] = 14; d->s[S_GUARD] = 50;
-    d->echo = 1; d->verbose = 1; d->quiet = 0; d->dtr_mode = 2;
+    d->echo = 1; d->verbose = 1; d->quiet = 0; d->dtr_mode = 2; d->detail = 1;
     /* V.34 and below: a calling V.90 modem that finds no PCM
      * constellation to fit the line clears the call down rather than
      * falling back to V.34 (BOARDS.md), so on an unknown line V.34 is the
@@ -233,7 +264,12 @@ static void command(dialout_t *d, const char *line)
             else if (e == 'D') d->dtr_mode = v;
             break;
         }
-        case '\\': case '%':
+        case '\\':
+            if (*p == 'V' || *p == 'v') { p++; d->detail = number(&p) != 0; break; }
+            if (*p) p++;
+            (void)number(&p);
+            break;
+        case '%':
             if (*p) p++;
             (void)number(&p);
             break;
