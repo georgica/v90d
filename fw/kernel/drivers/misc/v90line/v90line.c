@@ -178,6 +178,7 @@ struct v90line {
 	struct mutex relay_lock;	/* both of those */
 	char spi_text[64];		/* bring-up: what the last raw transaction received */
 	spinlock_t lock;		/* the pumps and what goes with them */
+	int ports;			/* FXS ports the board has (v90d,ports; PORTS when the tree does not say) */
 	int dual;			/* 1: one dual-channel part serves both ports on chip select 0 */
 	struct mutex spi_lock[PORTS];	/* per chip select: one register access at a time */
 	int redo;			/* dual: the second channel asks the owner to bring
@@ -1217,6 +1218,7 @@ static int line_probe(struct platform_device *pdev)
 	struct device *dev = &pdev->dev;
 	struct v90line *l;
 	int i, irq, r;
+	u32 nports;
 
 	l = devm_kzalloc(dev, sizeof(*l), GFP_KERNEL);
 	if (!l)
@@ -1246,6 +1248,12 @@ static int line_probe(struct platform_device *pdev)
 	irq = platform_get_irq(pdev, 0);
 	if (irq < 0)
 		return irq;
+	/* A one-port board (the HT801) says so: on it a dual-channel part
+	 * serves port 1 alone, its second channel not wired (HT801 V3.0A,
+	 * issue #75), and the second chip select is not asked. */
+	if (device_property_read_u32(dev, "v90d,ports", &nports) || nports < 1 || nports > PORTS)
+		nports = PORTS;
+	l->ports = nports;
 
 	for (i = 0; i < PORTS; i++) {
 		struct v90port *p = &l->port[i];
@@ -1281,7 +1289,7 @@ static int line_probe(struct platform_device *pdev)
 	 * The other boards carry a single-channel part per port on its own chip
 	 * select. Bring the first part out of reset and read which it is; if it is
 	 * the dual part, point port 2 at its second channel on the same select. */
-	if (PORTS > 1) {
+	if (l->ports > 1) {
 		struct v90port *p0 = &l->port[0];
 		int k, f = -1;
 
@@ -1306,6 +1314,10 @@ static int line_probe(struct platform_device *pdev)
 	for (i = 0; i < PORTS; i++) {
 		struct v90port *p = &l->port[i];
 
+		if (i >= l->ports) {
+			dev_info(dev, "port %d: none on this board\n", i + 1);
+			continue;
+		}
 		if (i && !l->dual && !port_there(p)) {
 			dev_info(dev, "port %d: no SLIC answers, this is a one-port board\n", i + 1);
 			continue;

@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Grandstream HT801: the HT80x tree with one FXS port. The V1.x boards
+ * carry one Si3217x on the HT802's port-1 select (BOARDS.md, "The HT801,
+ * from two flash dumps"); the V3.0A (9610003630A, issue #75) one Si32260,
+ * a dual-channel part of which port 1 is channel 0. The line driver is
+ * told there is one port, so it neither asks the second chip select nor
+ * makes a port of a dual part's second channel.
+ *
+ * Written for the v90d project (BOARDS.md).
+ */
+#include "dvf99-ht802.dts"
+
+/ {
+	model = "Grandstream HT801 (v90d)";
+	compatible = "grandstream,ht801", "dspg,dvf9918", "dspg,dvf99";
+};
+
+&line {
+	v90d,ports = <1>;
+};

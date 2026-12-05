@@ -63,7 +63,8 @@ struct ld_board { const char *part, *model; };
                         { "9610003611A", "ht801" },  /* HT801 V1.1A: the bench unit, part 9610003611A */ \
                         { "9610003721A", "ht802" },  /* HT802 V2.1A: issue #26, confirmed by its owner on v0.11.1-rc1; still under the untried rule */ \
                         { "9610003715A", "ht802" },  /* HT802 V1.5A: issue #48, confirmed by its owner on v0.14.5-rc1 (a V.90 call); still under the untried rule */ \
-                        { "9610006311A", "ht813" } } /* HT813: the bench unit, label 961-00063-11A004, factory text read on it; runs v90d from flash, still under the untried rule */
+                        { "9610006311A", "ht813" },  /* HT813: the bench unit, label 961-00063-11A004, factory text read on it; runs v90d from flash, still under the untried rule */ \
+                        { "9610003630A", "ht801" } } /* HT801 V3.0A: issue #75, untried; SoC marked DVF99185, one Si32260 (dual Si3226x, port 1 its channel 0) */
 /* how many at the head of LD_BOARDS a unit has run: on the others a start
  * is confirmed only once the network has been heard (fw/rcS) */
 #define LD_BOARDS_TRIED 1
