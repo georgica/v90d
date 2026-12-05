@@ -492,8 +492,9 @@ int status_render_calls(const status_t *const ports[STATUS_PORTS], char *buf, si
     if (rows == 0) sb_puts(&b, "<tr><td colspan=\"10\">none yet</td></tr>\n");
     sb_puts(&b, "</table></div>\n<p>The last ");
     sb_u64(&b, STATUS_HISTORY);
-    sb_puts(&b, ports[2] ? " calls of the ports and of the dial-out modem (FXO), newest first. They are kept"
-                         : " calls of both ports, newest first. They are kept in memory: a restart of the box empties the list.</p>"
+    sb_puts(&b, ports[2] ? " calls of the ports and of the dial-out modem (FXO), newest first."
+                         : " calls of both ports, newest first.");
+    sb_puts(&b, " They are kept in memory: a restart of the box empties the list.</p>"
                 "</section>\n" PAGE_END);
     return sb_end(&b);
 }

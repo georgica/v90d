@@ -1026,7 +1026,8 @@ static void test_call_log(void)
         CHECK(has(html, "<tr><td>FXO</td><td>2023-11-14 22:15:00</td><td>0:00:40</td><td>5000</td><td>dialed</td>"
                         "<td>V.34</td><td>26400</td><td>28800</td><td>far end hung up</td>"
                         "<td><a href=\"/calls/log?port=3&amp;call=1\" data-pop>Log</a></td></tr>\n<tr><td>1</td>"));
-        CHECK(has(html, "calls of the ports and of the dial-out modem (FXO)"));
+        CHECK(has(html, "calls of the ports and of the dial-out modem (FXO), newest first. They are kept in memory"));
+        CHECK(has(html, "empties the list.</p></section>\n") && has(html, "</body></html>\n"));
         CHECK(status_render_call_log(all, STATUS_PORT_FXO, 1, 0, html, sizeof html) > 0);
         CHECK(has(html, "Dial-out modem (FXO), call 1, 2023-11-14 22:15:00 UTC\nDialed: 5000\nResult: dialed\n"
                         "Ended: far end hung up after 0:00:40\n"));
