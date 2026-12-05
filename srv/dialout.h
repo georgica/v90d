@@ -10,8 +10,9 @@
  *
  * The commands are the common Hayes set: A, D (T and P both dial DTMF;
  * ',' pauses S8 seconds; W waits for dial tone; other letters ignored),
- * E, H, I, L, M, O, Q, S (Sn=v, Sn?), V, X, Z, &C, &D, &F, &K, &S, &W
- * (accepted), A/ (the last line again), +MS=V92|V90|V34|V32B|V22B|V21
+ * E, H, I (I6: the call's link diagnostics), L, M, O, Q, S (Sn=v, Sn?),
+ * V, X, Z, &C, &D, &F, &K, &S, &W (accepted), A/ (the last line again),
+ * +MS=V92|V90|V34|V32B|V22B|V21
  * (V.250's modulation selection: that one and those below it, as far as
  * the base configuration allows; +MS? tells; the default is V34: see
  * dialout.c, defaults). "+++" with a guard time of S12
@@ -92,6 +93,10 @@ typedef struct {
     uint32_t    idle_n;         /* samples since the host's last octet */
     uint32_t    plus_n;         /* samples since the third '+' */
     int         rate;           /* the CONNECT rate */
+    unsigned long chars_tx, chars_rx;   /* the host's octets to / from the line, this call (ATI6) */
+    int         snr_db10;       /* the call's last SNR, 0.1 dB; -1 none (ATI6) */
+    int         ec_seen, comp_seen; /* the call had LAPM; its compression: 0 none, 1 V.42bis, 2 V.44
+                                   (ATI6: the status forgets both when the link closes) */
     /* ringing */
     int         ring_was, rings;
     uint32_t    ring_quiet;     /* samples since the line last rang */

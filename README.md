@@ -389,6 +389,7 @@ The commands:
 | `AT+MS=V90` | the modulations offered: `V90`, `V34` (the default), `V32B`, `V22B`, `V22`, `V21`, each with those below it; `AT+MS?` shows it |
 | `ATE`, `ATV`, `ATQ`, `ATZ`, `AT&F`, `AT&D`, `ATI`, `A/` | as on any Hayes modem |
 | `ATSn=v`, `ATSn?` | S0 rings to answer, S7 seconds to connect (50), S8 the comma (2), S12 the guard time |
+| `ATI6` | the call, this one or the last, as a US Robotics modem's link diagnostics: characters, octets and V.42 blocks each way, blocks resent, retrains, the modulation, protocol and compression, both rates (`Speed 49333/31200`, from / to the far end), SNR, how long, and why it ended |
 | `AT\V1`, `AT\V0` | the `CONNECT` line: `\V1` (the default) the single-line form, `CONNECT 49333/ARQ/V90/LAPM/V42BIS`; `\V0` the rate alone, `CONNECT 49333` |
 
 V.42 and V.42bis are used when the far end has them. `CONNECT` gives the
