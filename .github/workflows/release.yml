@@ -74,7 +74,7 @@ jobs:
           v=$(cat fw/VERSION)
           [ "v$v" = "${TAG%-rc[0-9]*}" ] || { echo "fw/VERSION says $v, the tag is $TAG"; exit 1; }
 
-      - name: HT802 / HT801 image
+      - name: HT801 / HT802 / HT813 images
         run: |
           make -C fw release
           cp fw/build/release/v90d-ht802fw.bin fw/build/release/v90d-ht801fw.bin fw/build/release/v90d-ht813fw.bin .
