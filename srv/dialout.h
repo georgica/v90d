@@ -35,6 +35,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "dce.h"
+#include "status.h"
 
 /* the line's status bits, as the FXO driver gives them (v90line.c) */
 #define DIALOUT_LINE_OFFHOOK  0x01
@@ -101,6 +102,11 @@ typedef struct {
     int         ring_was, rings;
     uint32_t    ring_quiet;     /* samples since the line last rang */
     int64_t     dc;             /* the line's DC, Q16 (dialout_dcblock) */
+    /* the calls: one line of history as each ends (its start_time is 0:
+     * dialout has no clock; the owner sets it) */
+    unsigned    offered;        /* V90M_MOD_*: what this call's modem offered */
+    uint32_t    calls_ended;    /* counts up as each call ends: call is new */
+    st_call_t   call;
 } dialout_t;
 
 /* The A/D's offset out of a received sample, before anything hears it: a

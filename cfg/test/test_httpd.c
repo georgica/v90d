@@ -1802,6 +1802,26 @@ static void test_two_ports(void)
     CHECK_EQ_I(code_of("GET /calls/log?port=2&call=4294967300 HTTP/1.0\r\n\r\n"), 404);
     CHECK_EQ_I(code_of("GET /calls/log?port=4294967298&call=4 HTTP/1.0\r\n\r\n"), 404);
     CHECK_EQ_I(code_of("POST /calls/log?port=2&call=4 HTTP/1.0\r\nContent-Length: 0\r\n\r\n"), 405);
+    /* the dial-out modem's calls: port 3 (FXO), none until it has a line */
+    CHECK_EQ_I(code_of("GET /calls/log?port=3&call=1 HTTP/1.0\r\n\r\n"), 404);
+    {
+        static status_t fx;
+        st_call_t k;
+        status_init(&fx);
+        memset(&k, 0, sizeof k);
+        k.outgoing = 1; k.tel_result = ST_TEL_DIALED; k.neg.valid = 1; k.start_time = 4000000000u;   /* the newest: the first row */
+        k.neg.stage = "data"; k.neg.modulation = "V.34"; k.neg.error = "none";
+        strcpy(k.dialed, "5000");
+        status_add_call(&fx, &k);
+        httpd_status_fxo(&H, &fx);
+        len = exchange("GET /calls HTTP/1.0\r\n\r\n", resp, sizeof resp);
+        CHECK(strstr(resp, "<tr><td>FXO</td>") != NULL && strstr(resp, "/calls/log?port=3&amp;call=1\"") != NULL);
+        len = exchange("GET /calls/log?port=3&call=1 HTTP/1.0\r\n\r\n", resp, sizeof resp);
+        CHECK(parse_resp(resp, len, &r) && r.code == 200);
+        CHECK(strstr(resp, "Dial-out modem (FXO), call 1, ") != NULL && strstr(resp, " UTC\nDialed: 5000\nResult: dialed\n") != NULL);
+        CHECK_EQ_I(code_of("GET /calls/log?port=4&call=1 HTTP/1.0\r\n\r\n"), 404);
+        httpd_status_fxo(&H, NULL);
+    }
     /* behind the login like the rest */
     strcpy(C.admin_password, "pw");
     CHECK_EQ_I(code_of("GET /calls/log?port=2&call=4 HTTP/1.0\r\n\r\n"), 303);

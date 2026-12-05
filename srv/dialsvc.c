@@ -8,6 +8,7 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <sys/socket.h>
+#include <time.h>
 #include "daemon.h"
 #include "dialsvc.h"
 #include "dialout.h"
@@ -18,6 +19,8 @@
 #define OUTQ    16384               /* to the host, already escaped */
 
 static dialout_t D;
+static status_t hist;                /* the dial-out modem's calls (dialsvc_status) */
+static uint32_t calls_seen;
 static rfc2217_t T;
 /* the listeners: [0] telnet / RFC 2217, [1] raw */
 static int lfd = -1, lst[2] = { -1, -1 }, cfd = -1, hook_sent = -1;
@@ -142,6 +145,8 @@ int dialsvc_open(const char *dev, const dce_cfg_t *base)
                                              dd, V90M_VERSION_MAJOR, V90M_VERSION_MINOR, V90M_VERSION_PATCH);
     else logf_(CFG_LOG_INFO, "dial-out: echo canceller from %d samples (the driver's own path)", dd);
     dialout_init(&D, &cfg, to_host, log_line, NULL);
+    status_init(&hist);
+    calls_seen = D.calls_ended;
     hook_sent = -1;
     logf_(CFG_LOG_INFO, "dial-out modem on %s; its TCP ports as the settings say", dev);
     return 0;
@@ -168,6 +173,21 @@ int dialsvc_in_use(void) { return lfd >= 0 && (D.hook || D.in_call); }
 
 int dialsvc_fd(void) { return lfd; }
 
+/* the call that has just ended, into the history; the time it began is
+ * the clock's (when it is set) less how long the modem ran */
+static void record_call(void)
+{
+    st_call_t h = D.call;
+    time_t t = time(NULL);
+    calls_seen = D.calls_ended;
+    h.start_time = t > 1600000000 ? (uint32_t)t - h.duration_s : 0;
+    status_add_call(&hist, &h);
+    logf_(CFG_LOG_INFO, "dial-out: call's log: /calls/log?port=%d&call=%lu", STATUS_PORT_FXO,
+          (unsigned long)hist.calls_total);
+}
+
+const status_t *dialsvc_status(void) { return &hist; }
+
 void dialsvc_block(void)
 {
     uint8_t b[1 + 2 * BLOCK], tx[BLOCK];
@@ -185,6 +205,7 @@ void dialsvc_block(void)
     }
     if (write(lfd, tx, BLOCK) != BLOCK) logf_(CFG_LOG_WARN, "dial-out: line write: %s", strerror(errno));
     capture(b, tx, D.hook);
+    if (D.calls_ended != calls_seen) record_call();
     if (D.hook != hook_sent) {
         char c = D.hook ? 'H' : 'h';
         if (write(lfd, &c, 1) == 1) hook_sent = D.hook;

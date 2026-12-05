@@ -478,7 +478,7 @@ static void test_escaping(void)
 /* the call history page of a box with the one port s */
 static int calls_html(const status_t *s)
 {
-    const status_t *one[2] = { s, NULL };
+    const status_t *one[STATUS_PORTS] = { s, NULL, NULL };
     return status_render_calls(one, html, sizeof html);
 }
 
@@ -588,7 +588,8 @@ static void test_calls(void)
             { ST_TEL_DROPPED, "dropped", "line dropped" },
             { ST_TEL_SESSION_LIMIT, "session_limit", "session limit" },
             { ST_TEL_IDLE, "idle", "idle timeout" },
-            { 7, "unknown", "unknown" },
+            { ST_TEL_DIALED, "dialed", "dialed" },
+            { 8, "unknown", "unknown" },
             { -1, "unknown", "unknown" },
         };
         char want[96];
@@ -777,7 +778,7 @@ static unsigned count_of(const char *hay, const char *needle)
 static void test_history(void)
 {
     static status_t p1, p2;
-    const status_t *both[2] = { &p1, &p2 }, *one[2] = { &p1, NULL };
+    const status_t *both[STATUS_PORTS] = { &p1, &p2, NULL }, *one[STATUS_PORTS] = { &p1, NULL, NULL };
     st_call_t c;
     const char *a, *b, *d, *e, *f;
     unsigned i;
@@ -878,7 +879,7 @@ static void full_log(st_call_t *c)
 static void test_call_log(void)
 {
     static status_t p1, p2;
-    const status_t *both[2] = { &p1, &p2 }, *one[2] = { &p1, NULL };
+    const status_t *both[STATUS_PORTS] = { &p1, &p2, NULL }, *one[STATUS_PORTS] = { &p1, NULL, NULL };
     st_call_t c;
     int n;
 
@@ -943,7 +944,7 @@ static void test_call_log(void)
             { ST_LOGIN_SILENT_LOCAL_BAD, "RADIUS did not answer, local list rejected", "radius_silent_local_reject" },
         };
         static status_t pl;
-        const status_t *lone[2] = { &pl, NULL };
+        const status_t *lone[STATUS_PORTS] = { &pl, NULL, NULL };
         char want[96];
         size_t k;
         status_init(&pl);
@@ -965,7 +966,7 @@ static void test_call_log(void)
     /* a caller that offered its modes: its menu and ours */
     {
         static status_t p3;
-        const status_t *three[2] = { &p3, NULL };
+        const status_t *three[STATUS_PORTS] = { &p3, NULL, NULL };
         st_call_t m = c;
         status_init(&p3);
         m.neg.used_v8 = 1; m.neg.far_menu = 1; m.neg.trying = "V.90"; m.neg.basis = ST_BASIS_V8;
@@ -999,6 +1000,53 @@ static void test_call_log(void)
         status_add_call(&p3, &m);
         CHECK(status_render_call_log(three, 1, 3, 0, html, sizeof html) > 0);
         CHECK(has(html, "V.23, V.21\nOur joint menu (JM): none\n") && has(html, "\nLast on: nothing\n"));
+    }
+
+    /* the dial-out modem's call (the FXO line): we called, so the CM was
+     * ours and the JM the far end's; its row says FXO, its log port 3 */
+    {
+        static status_t fx;
+        const status_t *all[STATUS_PORTS] = { &p1, NULL, &fx };
+        st_call_t o;
+        memset(&o, 0, sizeof o);
+        status_init(&fx);
+        o.outgoing = 1; o.tel_result = ST_TEL_DIALED; o.start_time = 1700000100u; o.duration_s = 40;
+        o.end = ST_END_CALLER_HANGUP; o.modulation = ST_MOD_V34; o.down_bps = 26400; o.up_bps = 28800;
+        strcpy(o.dialed, "5000");
+        o.neg.valid = 1; o.neg.offered = (1u << ST_MOD_V34) | (1u << ST_MOD_V21); o.neg.used_v8 = 1;
+        o.neg.data_reached = 1; o.neg.stage = "data"; o.neg.modulation = "V.34"; o.neg.error = "none";
+        o.neg.far_menu = 1; o.neg.cm_modes = ST_V8_V34 | ST_V8_V21; o.neg.jm_modes = ST_V8_V34;
+        o.neg.trying = "V.34"; o.neg.basis = ST_BASIS_V8;
+        o.neg.n_events = 1; o.neg.events[0].at_ms = 2100; o.neg.events[0].stage = "v8";
+        o.neg.events[0].modulation = "V.34"; o.neg.events[0].used_v8 = 1;
+        o.neg.events[0].trying = "V.34"; o.neg.events[0].basis = ST_BASIS_V8;
+        status_add_call(&fx, &o);
+        CHECK(status_render_calls(all, html, sizeof html) > 0);
+        /* newest first: the FXO call began after port 1's */
+        CHECK(has(html, "<tr><td>FXO</td><td>2023-11-14 22:15:00</td><td>0:00:40</td><td>5000</td><td>dialed</td>"
+                        "<td>V.34</td><td>26400</td><td>28800</td><td>far end hung up</td>"
+                        "<td><a href=\"/calls/log?port=3&amp;call=1\" data-pop>Log</a></td></tr>\n<tr><td>1</td>"));
+        CHECK(has(html, "calls of the ports and of the dial-out modem (FXO), newest first. They are kept in memory"));
+        CHECK(has(html, "empties the list.</p></section>\n") && has(html, "</body></html>\n"));
+        CHECK(status_render_call_log(all, STATUS_PORT_FXO, 1, 0, html, sizeof html) > 0);
+        CHECK(has(html, "Dial-out modem (FXO), call 1, 2023-11-14 22:15:00 UTC\nDialed: 5000\nResult: dialed\n"
+                        "Ended: far end hung up after 0:00:40\n"));
+        CHECK(has(html, "\nV.8 used: yes\nOur V.8 menu (CM): V.34, V.21\nThe far end's joint menu (JM): V.34\n"));
+        CHECK(has(html, "\nLast on: V.34 (chosen by V.8)\n"));
+        CHECK(has(html, "Timeline (seconds after the modem started, once dialed, up to data mode)\n"
+                        "  2.1  stage v8, modulation V.34, V.8 yes, on V.34 (V.8)\n"));
+        CHECK(!has(html, "Caller"));
+        CHECK(status_render_call_log(all, STATUS_PORT_FXO, 1, 1, json, sizeof json) > 0 && json_ok(json));
+        CHECK(has(json, "{\"port\":3,\"number\":1,\"outgoing\":true,"));
+        CHECK(has(json, "\"tel_result\":\"dialed\",\"end\":\"far_end_hangup\","));
+        /* no answer: nothing heard from the far end */
+        o.neg.far_menu = 0; o.neg.used_v8 = 0; o.neg.basis = ST_BASIS_TRYING; o.end = ST_END_TRAIN_FAILED;
+        status_add_call(&fx, &o);
+        CHECK(status_render_call_log(all, STATUS_PORT_FXO, 2, 0, html, sizeof html) > 0);
+        CHECK(has(html, "\nV.8 used: no\nThe far end's joint menu (JM): none came back\nFurthest stage: "));
+        CHECK(has(html, "(our fallback, nothing heard from the far end)\n"));
+        CHECK_EQ_I(status_render_call_log(all, 4, 1, 0, html, sizeof html), STATUS_NO_CALL);
+        CHECK_EQ_I(status_render_call_log(both, STATUS_PORT_FXO, 1, 0, html, sizeof html), STATUS_NO_CALL);
     }
 
     /* no log, no such call, no such port */

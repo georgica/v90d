@@ -189,6 +189,24 @@ static void test_connect_and_data(void)
     CHECK(strstr(host, "Modulation      V.34") != NULL);
     CHECK(strstr(host, "Disconnect reason is ") != NULL);
     CHECK(strstr(host, "SNR ") != NULL);
+
+    /* its line of history: dialed by us, V.34, ended by ATH, its start-up */
+    CHECK_EQ_I((int)D.calls_ended, 1);
+    CHECK_EQ_I(D.call.outgoing, 1);
+    CHECK_EQ_I(D.call.tel_result, ST_TEL_DIALED);
+    CHECK(strcmp(D.call.dialed, "0123456789*#") == 0);
+    CHECK_EQ_I(D.call.modulation, ST_MOD_V34);
+    CHECK(D.call.down_bps >= 2400 && D.call.up_bps >= 2400);
+    CHECK_EQ_I(D.call.end, ST_END_LOCAL);
+    CHECK(D.call.duration_s >= 8);
+    CHECK_EQ_I(D.call.neg.valid, 1);
+    CHECK_EQ_I(D.call.neg.data_reached, 1);
+    CHECK(D.call.neg.offered & (1u << ST_MOD_V34));
+    CHECK(!(D.call.neg.offered & (1u << ST_MOD_V90)));     /* AT+MS: V.34 and below */
+    CHECK(D.call.neg.n_events > 0);
+    printf("    its line: %s down %u up %u, %u s, V.8 %s, JM %s, last on %s\n", D.call.dialed,
+           (unsigned)D.call.down_bps, (unsigned)D.call.up_bps, (unsigned)D.call.duration_s,
+           D.call.neg.used_v8 ? "yes" : "no", D.call.neg.far_menu ? "came" : "did not come", D.call.neg.trying);
 }
 
 static void test_far_hangs_up_and_dtr(void)
@@ -219,6 +237,7 @@ static void test_failures(void)
     for (n = 0; n < MS(6000) && D.state != DIALOUT_IDLE; n++) dialout_tick(&D, DIALOUT_LINE_PRESENT | DIALOUT_LINE_OFFHOOK, 0);
     CHECK_EQ_I(D.state, DIALOUT_IDLE); CHECK_EQ_I(D.hook, 0);
     CHECK(strstr(host, "NO DIALTONE") != NULL);
+    CHECK_EQ_I((int)D.calls_ended, 0);          /* no modem ran: no line of history */
     /* no line at all */
     host_n = 0; host[0] = 0;
     say("ATDT123\r");
@@ -234,6 +253,12 @@ static void test_failures(void)
     CHECK_EQ_I(D.state, DIALOUT_IDLE);
     CHECK(strstr(host, "NO CARRIER") != NULL);
     CHECK(n < MS(17000));
+    CHECK_EQ_I((int)D.calls_ended, 1);
+    CHECK(strcmp(D.call.dialed, "1") == 0);
+    CHECK_EQ_I(D.call.end, ST_END_TRAIN_FAILED);
+    CHECK_EQ_I(D.call.modulation, ST_MOD_NONE);
+    CHECK_EQ_I(D.call.down_bps, 0);
+    CHECK_EQ_I(D.call.neg.valid, 1); CHECK_EQ_I(D.call.neg.data_reached, 0);
     /* a key while dialling gives up */
     host_n = 0; host[0] = 0;
     say("ATDT1234567890\r");
